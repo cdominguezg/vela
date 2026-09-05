@@ -1,0 +1,73 @@
+/* Design tokens. Source of truth: DESIGN_SYSTEM.md. Do not add values here without updating it. */
+:root {
+  --color-background: #f5f7fa;
+
+  --color-surface: #ffffff;
+  --color-surface-muted: #f8fafc;
+
+  --color-glass-subtle: rgba(255, 255, 255, 0.55);
+  --color-glass: rgba(255, 255, 255, 0.72);
+  --color-glass-elevated: rgba(255, 255, 255, 0.86);
+
+  --color-border: rgba(15, 23, 42, 0.07);
+  --color-border-strong: rgba(15, 23, 42, 0.11);
+
+  --color-text-primary: #111827;
+  --color-text-secondary: #667085;
+  --color-text-tertiary: #98a2b3;
+
+  --color-accent: #5b7cfa;
+  --color-accent-hover: #4969e8;
+  --color-accent-soft: rgba(91, 124, 250, 0.1);
+
+  --color-success: #34c759;
+  --color-warning: #ff9f0a;
+  --color-error: #ff453a;
+
+  --color-hover: rgba(15, 23, 42, 0.035);
+  --color-input-background: rgba(255, 255, 255, 0.78);
+
+  --glass-blur-subtle: blur(18px) saturate(130%);
+  --glass-blur: blur(24px) saturate(140%);
+  --glass-blur-elevated: blur(28px) saturate(145%);
+
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 18px;
+  --radius-xl: 24px;
+
+  --shadow-sm:
+    0 1px 2px rgba(15, 23, 42, 0.04),
+    0 4px 12px rgba(15, 23, 42, 0.04);
+  --shadow-floating: 0 8px 32px rgba(15, 23, 42, 0.1);
+
+  --font-family:
+    Inter,
+    -apple-system,
+    BlinkMacSystemFont,
+    "Segoe UI",
+    sans-serif;
+
+  --text-xs: 12px;
+  --text-sm: 14px;
+  --text-base: 16px;
+  --text-lg: 18px;
+  --text-xl: 22px;
+  --text-2xl: 28px;
+  --text-3xl: 34px;
+
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+  --space-12: 48px;
+
+  --motion-fast: 120ms;
+  --motion-standard: 180ms;
+  --motion-large: 240ms;
+  --motion-easing: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
