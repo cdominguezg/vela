@@ -1,5 +1,6 @@
 mod channel_repository;
 mod error;
+pub mod m3u;
 mod model;
 mod provider;
 mod source_repository;
