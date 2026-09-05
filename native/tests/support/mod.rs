@@ -1,6 +1,7 @@
 //! Minimal HTTP/1.1 test server so provider tests never touch the network.
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
@@ -8,6 +9,7 @@ use tokio::net::TcpListener;
 pub struct Response {
     pub status: u16,
     pub body: String,
+    pub delay: Option<Duration>,
 }
 
 impl Response {
@@ -15,6 +17,7 @@ impl Response {
         Self {
             status: 200,
             body: body.to_string(),
+            delay: None,
         }
     }
 
@@ -22,7 +25,15 @@ impl Response {
         Self {
             status,
             body: String::new(),
+            delay: None,
         }
+    }
+
+    /// Delays the response so tests can observe an in-flight request.
+    #[allow(dead_code)]
+    pub fn with_delay(mut self, delay: Duration) -> Self {
+        self.delay = Some(delay);
+        self
     }
 }
 
@@ -61,6 +72,9 @@ pub async fn start(handler: impl Fn(&str) -> Response + Send + Sync + 'static) -
                     .to_string();
 
                 let response = handler(&target);
+                if let Some(delay) = response.delay {
+                    tokio::time::sleep(delay).await;
+                }
                 let payload = format!(
                     "HTTP/1.1 {} {}\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
                     response.status,
