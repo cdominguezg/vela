@@ -1,3 +1,4 @@
+mod management;
 mod provider;
 mod stale;
 mod state;
@@ -143,12 +144,16 @@ impl SourceSyncService {
         let channels = provider.fetch_channels().await?;
         let channel_count = channels.len();
 
-        // Only after the new cache is committed does last_sync_at move forward.
+        // Cache and last_sync_at move forward together, or not at all.
         let last_sync_at = with_database(&self.database, move |database| {
-            ChannelRepository::new(database).replace_channels_for_source(&source_id, &channels)?;
-            let synced_at = db::now();
-            SourceRepository::new(database).update_last_sync(&source_id, synced_at)?;
-            Ok(synced_at)
+            database.transaction(|connection| {
+                ChannelRepository::with_connection(connection)
+                    .replace_channels_for_source(&source_id, &channels)?;
+                let synced_at = db::now();
+                SourceRepository::with_connection(connection)
+                    .update_last_sync(&source_id, synced_at)?;
+                Ok(synced_at)
+            })
         })
         .await?;
 

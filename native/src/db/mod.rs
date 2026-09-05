@@ -33,6 +33,19 @@ impl Database {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
+
+    /// Runs `work` inside a single transaction. Any error rolls everything back.
+    pub fn transaction<T, E, F>(&self, work: F) -> Result<T, E>
+    where
+        E: From<rusqlite::Error>,
+        F: FnOnce(&Connection) -> Result<T, E>,
+    {
+        let connection = self.connection();
+        let transaction = connection.unchecked_transaction()?;
+        let value = work(&transaction)?;
+        transaction.commit()?;
+        Ok(value)
+    }
 }
 
 /// Current time truncated to whole seconds, the precision persisted in SQLite.
