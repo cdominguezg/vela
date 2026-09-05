@@ -1,0 +1,47 @@
+# Agent instructions
+
+Vela is an open-source project. Use English for all project communication, including assistant responses, documentation, issues, pull requests, and commit messages, as well as code, comments, identifiers, and UI text.
+
+## Project
+
+Vela is a cross-platform IPTV player built with Tauri 2, Rust, and TypeScript.
+Use Rust for domain logic, provider integrations, persistence, and expensive processing.
+Keep the TypeScript frontend in ui/ focused on presentation and user interaction.
+Keep the Rust application and Tauri configuration in native/.
+Organize future features by domain, such as playlists, playback, epg, and library. Extract shared Rust crates only when reuse or clear boundaries justify them.
+Apply Domain Driven Design as features emerge: domain rules must not depend on Tauri or infrastructure. Keep Tauri commands thin. Avoid speculative abstractions and empty layers.
+The current repository is a desktop scaffold; playback and provider support are not implemented yet.
+
+## Code style and structure
+
+- Write concise, technical TypeScript and idiomatic Rust.
+- Prefer iteration and modularization over duplication.
+- Use descriptive variable names, including auxiliaries such as isLoaded and hasError.
+- Favor named exports. Classes use PascalCase.
+- Use TypeScript for frontend and Node.js code; prefer interfaces over types.
+- Avoid enums in TypeScript; use objects or maps.
+- Avoid any, unknown, type assertions, and non-null assertions unless necessary. Reuse existing type definitions.
+- Use the function keyword for pure functions.
+- Avoid unnecessary braces in simple TypeScript conditionals.
+- Use rustfmt and clippy for Rust. Return explicit errors at external boundaries.
+- Do not log provider credentials or include them in committed fixtures.
+- Add Tauri permissions and CSP sources only when required by implemented features.
+
+## Development and validation
+
+- Install dependencies with npm ci.
+- Run the desktop app with npm run tauri dev; npm run dev starts only the frontend.
+- Run npm run build, npm run check, and npm run test:rust before handing off relevant changes.
+- Use the Node.js test runner for TypeScript/Node tests and follow existing test conventions.
+- Use assert.strictEqual or assert.deepStrictEqual instead of assert.equal or assert.deepEqual.
+- When a test wrapper supports it, run a single spec by appending -- --paths <relative-test-path>. No Node test wrapper exists in this scaffold yet.
+- Use cargo test for Rust tests. Add meaningful tests as behavior is introduced.
+- Consult official Node.js, Rust, and Tauri documentation when needed.
+
+## Git workflow
+
+When asked to open a new branch, run git checkout master, git fetch, and git pull first. Preserve any existing user changes.
+Name branches <type>/<description>, using feat, fix, refactor, or chore and a concise kebab-case description. Include an issue reference when relevant.
+NEVER create a commit unless the user explicitly requests it.
+
+CLAUDE.md must remain a relative symbolic link to AGENTS.md.

@@ -1,0 +1,27 @@
+{
+  "name": "vela",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite ui --config ui/vite.config.ts",
+    "build": "tsc --project ui/tsconfig.json && vite build ui --config ui/vite.config.ts",
+    "preview": "vite preview ui --config ui/vite.config.ts",
+    "tauri": "cd native && tauri",
+    "check": "tsc --project ui/tsconfig.json --noEmit && cargo fmt --manifest-path native/Cargo.toml --check && cargo clippy --manifest-path native/Cargo.toml --locked --all-targets -- -D warnings",
+    "test:rust": "cargo test --manifest-path native/Cargo.toml --locked"
+  },
+  "dependencies": {
+    "@tauri-apps/api": "^2"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2",
+    "vite": "^8.0.16",
+    "typescript": "~6.0.3",
+    "@types/node": "^22"
+  },
+  "engines": {
+    "node": ">=22.12.0 <23 || >=24.0.0",
+    "npm": ">=10"
+  }
+}
