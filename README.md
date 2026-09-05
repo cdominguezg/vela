@@ -36,7 +36,7 @@ Tauri packages the application for the host platform. Windows and Linux builds n
 
 ## Continuous integration
 
-GitHub Actions runs `.github/workflows/ci.yml` on every push and pull request, for changes anywhere in the repository. It can also be triggered manually.
+GitHub Actions runs `.github/workflows/ci.yml` only on pushes, for changes anywhere in the repository.
 The workflow installs the pinned Node.js and Rust versions, checks TypeScript, Rust formatting and Clippy, runs Rust tests, and builds the frontend and native application in release mode on Linux, macOS, and Windows. There are no application tests yet; the Rust test command currently discovers zero tests.
 This workflow validates builds without creating installers or publishing releases.
 
