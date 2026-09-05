@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import type {
+  ChannelSummaryDto,
   CommandErrorDto,
   IptvApi,
   RefreshResultDto,
@@ -61,6 +62,11 @@ class FakeApi implements IptvApi {
   listSources(): Promise<SourceSummaryDto[]> {
     this.calls.push("listSources");
     return Promise.resolve(this.sources);
+  }
+
+  listChannels(sourceId: string): Promise<ChannelSummaryDto[]> {
+    this.calls.push(`listChannels:${sourceId}`);
+    return Promise.resolve([]);
   }
 
   getSourceConnection(sourceId: string): Promise<SourceConnectionDto> {
