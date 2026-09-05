@@ -1,9 +1,34 @@
 pub mod db;
 pub mod iptv;
 
+use std::sync::Arc;
+
+use tauri::Manager;
+use time::OffsetDateTime;
+
+use db::Database;
+use iptv::sync::SourceSyncService;
+
+const DATABASE_FILE: &str = "vela.sqlite";
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        .setup(|app| {
+            let data_dir = app.path().app_data_dir()?;
+            std::fs::create_dir_all(&data_dir)?;
+            let database = Arc::new(Database::open(&data_dir.join(DATABASE_FILE))?);
+
+            let sync = Arc::new(SourceSyncService::new(database, |change| {
+                log::debug!("Sync state changed: {change:?}");
+            })?);
+
+            // Cached data is available now; stale sources refresh in the background.
+            tauri::async_runtime::spawn(async move {
+                sync.refresh_stale_sources(OffsetDateTime::now_utc()).await;
+            });
+            Ok(())
+        })
         .run(tauri::generate_context!())
         .expect("error while running Vela");
 }

@@ -1,4 +1,5 @@
 mod provider;
+mod stale;
 mod state;
 
 use std::collections::HashMap;
@@ -13,6 +14,7 @@ use super::{with_database, ChannelRepository, IptvError, Source, SourceId, Sourc
 
 use provider::Provider;
 
+pub use stale::{is_stale, STALE_AFTER};
 pub use state::{SyncOutcome, SyncState, SyncStateChanged};
 
 /// Upper bound for a single provider request so a refresh never hangs forever.
