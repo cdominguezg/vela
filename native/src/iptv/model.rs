@@ -1,9 +1,11 @@
 use std::fmt;
 
+use serde::Serialize;
 use time::OffsetDateTime;
 use uuid::Uuid;
 
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize)]
+#[serde(transparent)]
 pub struct SourceId(String);
 
 impl SourceId {
@@ -28,7 +30,8 @@ impl fmt::Display for SourceId {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize)]
+#[serde(transparent)]
 pub struct ChannelId(String);
 
 impl ChannelId {
@@ -53,7 +56,8 @@ impl fmt::Display for ChannelId {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
 pub enum SourceType {
     M3u,
     Xtream,

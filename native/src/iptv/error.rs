@@ -1,3 +1,4 @@
+use serde::Serialize;
 use thiserror::Error;
 
 /// Errors produced by the IPTV core. Messages never contain credentials or
@@ -16,8 +17,39 @@ pub enum IptvError {
     Database(#[from] rusqlite::Error),
     #[error("source not found")]
     SourceNotFound,
+    #[error("source is already refreshing")]
+    AlreadyRefreshing,
     #[error("unknown error: {0}")]
     Unknown(String),
+}
+
+/// Frontend-safe error category. Serialized in snake_case.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum IptvErrorKind {
+    Network,
+    Authentication,
+    InvalidSource,
+    Parsing,
+    Database,
+    SourceNotFound,
+    AlreadyRefreshing,
+    Unknown,
+}
+
+impl IptvError {
+    pub fn kind(&self) -> IptvErrorKind {
+        match self {
+            Self::Network(_) => IptvErrorKind::Network,
+            Self::Authentication => IptvErrorKind::Authentication,
+            Self::InvalidSource(_) => IptvErrorKind::InvalidSource,
+            Self::Parsing(_) => IptvErrorKind::Parsing,
+            Self::Database(_) => IptvErrorKind::Database,
+            Self::SourceNotFound => IptvErrorKind::SourceNotFound,
+            Self::AlreadyRefreshing => IptvErrorKind::AlreadyRefreshing,
+            Self::Unknown(_) => IptvErrorKind::Unknown,
+        }
+    }
 }
 
 impl From<reqwest::Error> for IptvError {
