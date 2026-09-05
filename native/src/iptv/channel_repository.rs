@@ -1,50 +1,67 @@
-use rusqlite::{params, Row};
+use rusqlite::{params, Connection, Row};
 
 use crate::db::{now, to_unix_timestamp, Database};
 
+use super::source_repository::Store;
 use super::{Channel, ChannelId, IptvError, SourceId};
 
 pub struct ChannelRepository<'a> {
-    database: &'a Database,
+    store: Store<'a>,
 }
 
 impl<'a> ChannelRepository<'a> {
     pub fn new(database: &'a Database) -> Self {
-        Self { database }
+        Self {
+            store: Store::Database(database),
+        }
+    }
+
+    /// Operates on a connection the caller already holds (see `Database::transaction`).
+    pub fn with_connection(connection: &'a Connection) -> Self {
+        Self {
+            store: Store::Connection(connection),
+        }
     }
 
     /// Returns the channels of a source in playlist order.
     pub fn list_channels_by_source(&self, source_id: &SourceId) -> Result<Vec<Channel>, IptvError> {
-        let connection = self.database.connection();
-        let mut statement = connection.prepare(
-            "SELECT id, source_id, external_id, name, logo_url, group_name, stream_url
-             FROM channels WHERE source_id = ?1 ORDER BY position",
-        )?;
-        let channels = statement
-            .query_map([source_id.as_str()], map_channel)?
-            .collect::<rusqlite::Result<Vec<_>>>()?;
-        Ok(channels)
+        self.store.with(|connection| {
+            let mut statement = connection.prepare(
+                "SELECT id, source_id, external_id, name, logo_url, group_name, stream_url
+                 FROM channels WHERE source_id = ?1 ORDER BY position",
+            )?;
+            let channels = statement
+                .query_map([source_id.as_str()], map_channel)?
+                .collect::<rusqlite::Result<Vec<_>>>()?;
+            Ok(channels)
+        })
     }
 
     /// Atomically swaps the cached channel set of a source. If any insert fails the
-    /// transaction rolls back and the previous channels remain untouched.
+    /// transaction rolls back and the previous channels remain untouched. When the
+    /// caller already runs inside a transaction, that outer transaction is reused.
     pub fn replace_channels_for_source(
         &self,
         source_id: &SourceId,
         channels: &[Channel],
     ) -> Result<(), IptvError> {
-        let mut connection = self.database.connection();
-        let transaction = connection.transaction()?;
-        log::debug!("Database transaction started: replacing channels of source {source_id}");
+        self.store.with(|connection| {
+            let own_transaction = if connection.is_autocommit() {
+                log::debug!(
+                    "Database transaction started: replacing channels of source {source_id}"
+                );
+                Some(connection.unchecked_transaction()?)
+            } else {
+                None
+            };
 
-        transaction.execute(
-            "DELETE FROM channels WHERE source_id = ?1",
-            [source_id.as_str()],
-        )?;
+            connection.execute(
+                "DELETE FROM channels WHERE source_id = ?1",
+                [source_id.as_str()],
+            )?;
 
-        let now = to_unix_timestamp(now());
-        {
-            let mut insert = transaction.prepare(
+            let now = to_unix_timestamp(now());
+            let mut insert = connection.prepare(
                 "INSERT INTO channels (id, source_id, external_id, name, logo_url, group_name, stream_url, position, created_at, updated_at)
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?9)",
             )?;
@@ -61,21 +78,26 @@ impl<'a> ChannelRepository<'a> {
                     now,
                 ])?;
             }
-        }
+            drop(insert);
 
-        transaction.commit()?;
-        log::info!(
-            "Channel replacement completed for source {source_id}: {} channels",
-            channels.len()
-        );
-        Ok(())
+            if let Some(transaction) = own_transaction {
+                transaction.commit()?;
+            }
+            log::info!(
+                "Channel replacement completed for source {source_id}: {} channels",
+                channels.len()
+            );
+            Ok(())
+        })
     }
 
     pub fn delete_channels_by_source(&self, source_id: &SourceId) -> Result<usize, IptvError> {
-        let deleted_rows = self.database.connection().execute(
-            "DELETE FROM channels WHERE source_id = ?1",
-            [source_id.as_str()],
-        )?;
+        let deleted_rows = self.store.with(|connection| {
+            Ok(connection.execute(
+                "DELETE FROM channels WHERE source_id = ?1",
+                [source_id.as_str()],
+            )?)
+        })?;
         log::info!("Deleted {deleted_rows} channels of source {source_id}");
         Ok(deleted_rows)
     }
@@ -258,6 +280,47 @@ mod tests {
             .list_channels_by_source(&source_id)
             .expect("list")
             .is_empty());
+    }
+
+    #[test]
+    fn outer_transaction_rolls_back_source_and_channels_together() {
+        let (database, source_id) = database_with_source();
+        let repository = ChannelRepository::new(&database);
+        let old = vec![channel(&source_id, "Old")];
+        repository
+            .replace_channels_for_source(&source_id, &old)
+            .expect("seed");
+
+        let result: Result<(), IptvError> = database.transaction(|connection| {
+            SourceRepository::with_connection(connection).update_source(
+                &source_id,
+                SourceConfig {
+                    name: "Renamed".to_string(),
+                    source_type: SourceType::M3u,
+                    url: "http://new.example/list.m3u".to_string(),
+                    username: None,
+                    password: None,
+                },
+            )?;
+            ChannelRepository::with_connection(connection)
+                .replace_channels_for_source(&source_id, &[channel(&source_id, "New")])?;
+            Err(IptvError::Unknown("simulated failure".to_string()))
+        });
+
+        assert!(matches!(result, Err(IptvError::Unknown(_))));
+        let source = SourceRepository::new(&database)
+            .get_source(&source_id)
+            .expect("get")
+            .expect("exists");
+        assert_eq!(source.name, "Playlist");
+        assert_eq!(
+            names(
+                &repository
+                    .list_channels_by_source(&source_id)
+                    .expect("list")
+            ),
+            vec!["Old"]
+        );
     }
 
     #[test]

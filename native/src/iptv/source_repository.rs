@@ -1,4 +1,4 @@
-use rusqlite::{params, OptionalExtension, Row};
+use rusqlite::{params, Connection, OptionalExtension, Row};
 use time::OffsetDateTime;
 
 use crate::db::{from_unix_timestamp, now, to_unix_timestamp, Database};
@@ -9,12 +9,40 @@ const SOURCE_COLUMNS: &str =
     "id, name, source_type, url, username, password, created_at, updated_at, last_sync_at";
 
 pub struct SourceRepository<'a> {
-    database: &'a Database,
+    store: Store<'a>,
+}
+
+/// Either locks the shared database per call or reuses a connection that the
+/// caller already holds, typically inside `Database::transaction`.
+pub(super) enum Store<'a> {
+    Database(&'a Database),
+    Connection(&'a Connection),
+}
+
+impl Store<'_> {
+    pub(super) fn with<T>(
+        &self,
+        work: impl FnOnce(&Connection) -> Result<T, IptvError>,
+    ) -> Result<T, IptvError> {
+        match self {
+            Self::Database(database) => work(&database.connection()),
+            Self::Connection(connection) => work(connection),
+        }
+    }
 }
 
 impl<'a> SourceRepository<'a> {
     pub fn new(database: &'a Database) -> Self {
-        Self { database }
+        Self {
+            store: Store::Database(database),
+        }
+    }
+
+    /// Operates on a connection the caller already holds (see `Database::transaction`).
+    pub fn with_connection(connection: &'a Connection) -> Self {
+        Self {
+            store: Store::Connection(connection),
+        }
     }
 
     pub fn create_source(&self, config: SourceConfig) -> Result<Source, IptvError> {
@@ -31,20 +59,23 @@ impl<'a> SourceRepository<'a> {
             last_sync_at: None,
         };
 
-        self.database.connection().execute(
-            "INSERT INTO sources (id, name, source_type, url, username, password, created_at, updated_at, last_sync_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, NULL)",
-            params![
-                source.id.as_str(),
-                source.name,
-                source.source_type.as_str(),
-                source.url,
-                source.username,
-                source.password,
-                to_unix_timestamp(source.created_at),
-                to_unix_timestamp(source.updated_at),
-            ],
-        )?;
+        self.store.with(|connection| {
+            connection.execute(
+                "INSERT INTO sources (id, name, source_type, url, username, password, created_at, updated_at, last_sync_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, NULL)",
+                params![
+                    source.id.as_str(),
+                    source.name,
+                    source.source_type.as_str(),
+                    source.url,
+                    source.username,
+                    source.password,
+                    to_unix_timestamp(source.created_at),
+                    to_unix_timestamp(source.updated_at),
+                ],
+            )?;
+            Ok(())
+        })?;
 
         log::info!(
             "Created {} source {} ({})",
@@ -56,47 +87,49 @@ impl<'a> SourceRepository<'a> {
     }
 
     pub fn get_source(&self, id: &SourceId) -> Result<Option<Source>, IptvError> {
-        let source = self
-            .database
-            .connection()
-            .query_row(
-                &format!("SELECT {SOURCE_COLUMNS} FROM sources WHERE id = ?1"),
-                [id.as_str()],
-                map_source,
-            )
-            .optional()?;
-        Ok(source)
+        self.store.with(|connection| {
+            Ok(connection
+                .query_row(
+                    &format!("SELECT {SOURCE_COLUMNS} FROM sources WHERE id = ?1"),
+                    [id.as_str()],
+                    map_source,
+                )
+                .optional()?)
+        })
     }
 
     pub fn list_sources(&self) -> Result<Vec<Source>, IptvError> {
-        let connection = self.database.connection();
-        let mut statement = connection.prepare(&format!(
-            "SELECT {SOURCE_COLUMNS} FROM sources ORDER BY created_at, name"
-        ))?;
-        let sources = statement
-            .query_map([], map_source)?
-            .collect::<rusqlite::Result<Vec<_>>>()?;
-        Ok(sources)
+        self.store.with(|connection| {
+            let mut statement = connection.prepare(&format!(
+                "SELECT {SOURCE_COLUMNS} FROM sources ORDER BY created_at, name"
+            ))?;
+            let sources = statement
+                .query_map([], map_source)?
+                .collect::<rusqlite::Result<Vec<_>>>()?;
+            Ok(sources)
+        })
     }
 
     pub fn update_source(&self, id: &SourceId, config: SourceConfig) -> Result<Source, IptvError> {
         let existing = self.get_source(id)?.ok_or(IptvError::SourceNotFound)?;
         let now = now();
 
-        let updated_rows = self.database.connection().execute(
-            "UPDATE sources
-             SET name = ?2, source_type = ?3, url = ?4, username = ?5, password = ?6, updated_at = ?7
-             WHERE id = ?1",
-            params![
-                id.as_str(),
-                config.name,
-                config.source_type.as_str(),
-                config.url,
-                config.username,
-                config.password,
-                to_unix_timestamp(now),
-            ],
-        )?;
+        let updated_rows = self.store.with(|connection| {
+            Ok(connection.execute(
+                "UPDATE sources
+                 SET name = ?2, source_type = ?3, url = ?4, username = ?5, password = ?6, updated_at = ?7
+                 WHERE id = ?1",
+                params![
+                    id.as_str(),
+                    config.name,
+                    config.source_type.as_str(),
+                    config.url,
+                    config.username,
+                    config.password,
+                    to_unix_timestamp(now),
+                ],
+            )?)
+        })?;
         if updated_rows == 0 {
             return Err(IptvError::SourceNotFound);
         }
@@ -117,10 +150,9 @@ impl<'a> SourceRepository<'a> {
 
     /// Deletes the source. Its channels are removed by the `ON DELETE CASCADE` constraint.
     pub fn delete_source(&self, id: &SourceId) -> Result<(), IptvError> {
-        let deleted_rows = self
-            .database
-            .connection()
-            .execute("DELETE FROM sources WHERE id = ?1", [id.as_str()])?;
+        let deleted_rows = self.store.with(|connection| {
+            Ok(connection.execute("DELETE FROM sources WHERE id = ?1", [id.as_str()])?)
+        })?;
         if deleted_rows == 0 {
             return Err(IptvError::SourceNotFound);
         }
@@ -134,10 +166,12 @@ impl<'a> SourceRepository<'a> {
         id: &SourceId,
         synced_at: OffsetDateTime,
     ) -> Result<(), IptvError> {
-        let updated_rows = self.database.connection().execute(
-            "UPDATE sources SET last_sync_at = ?2 WHERE id = ?1",
-            params![id.as_str(), to_unix_timestamp(synced_at)],
-        )?;
+        let updated_rows = self.store.with(|connection| {
+            Ok(connection.execute(
+                "UPDATE sources SET last_sync_at = ?2 WHERE id = ?1",
+                params![id.as_str(), to_unix_timestamp(synced_at)],
+            )?)
+        })?;
         if updated_rows == 0 {
             return Err(IptvError::SourceNotFound);
         }

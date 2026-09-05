@@ -46,6 +46,10 @@ pub fn run() {
             commands::iptv::list_channels,
             commands::iptv::refresh_source,
             commands::iptv::refresh_all_sources,
+            commands::iptv::get_source_connection,
+            commands::iptv::create_source,
+            commands::iptv::update_source,
+            commands::iptv::delete_source,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Vela");

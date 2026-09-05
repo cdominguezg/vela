@@ -1,5 +1,8 @@
 //! Minimal HTTP/1.1 test server so provider tests never touch the network.
 
+#[allow(dead_code)]
+pub mod harness;
+
 use std::sync::Arc;
 use std::time::Duration;
 

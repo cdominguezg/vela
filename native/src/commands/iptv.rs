@@ -1,10 +1,11 @@
 //! Thin Tauri commands over the IPTV core. Handlers validate input, call the
 //! service or repositories, and map results into frontend-safe DTOs.
 
+use std::fmt;
 use std::sync::Arc;
 
 use reqwest::Url;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use tauri::State;
 use time::OffsetDateTime;
 
@@ -12,7 +13,7 @@ use crate::db::Database;
 use crate::iptv::sync::{SourceSyncService, SyncOutcome, SyncState};
 use crate::iptv::{
     with_database, Channel, ChannelId, ChannelRepository, IptvError, IptvErrorKind, Source,
-    SourceId, SourceRepository, SourceType,
+    SourceConfig, SourceId, SourceRepository, SourceType,
 };
 
 /// Emitted with a `SyncStateChanged` payload whenever a source changes sync state.
@@ -39,8 +40,8 @@ impl From<IptvError> for CommandError {
     }
 }
 
-/// Frontend-facing view of a source. Deliberately omits credentials; the URL is
-/// reduced to scheme, host and path so query strings or userinfo never leak.
+/// Frontend-facing view of a source for lists. Never carries credentials; `url`
+/// is reduced to scheme, host and path so query strings or userinfo never leak.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct SourceSummary {
     pub id: SourceId,
@@ -61,6 +62,66 @@ impl SourceSummary {
             url: display_url(&source.url),
             last_sync_at: source.last_sync_at,
             sync_state,
+        }
+    }
+}
+
+/// Editable connection details, fetched only when the edit form opens. The URL is
+/// the stored address exactly as configured; for M3U sources it may embed provider
+/// credentials in its query string, so it must never be rendered in lists. The
+/// password is never returned.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct SourceConnection {
+    pub url: String,
+    pub username: Option<String>,
+}
+
+impl SourceConnection {
+    pub fn from_source(source: &Source) -> Self {
+        Self {
+            url: source.url.clone(),
+            username: source.username.clone(),
+        }
+    }
+}
+
+/// Source configuration as submitted by the frontend. Text fields are trimmed and
+/// an empty password means "keep the current one" when editing.
+#[derive(Deserialize)]
+pub struct SourceInput {
+    pub name: String,
+    pub source_type: SourceType,
+    pub url: String,
+    #[serde(default)]
+    pub username: Option<String>,
+    #[serde(default)]
+    pub password: Option<String>,
+}
+
+impl fmt::Debug for SourceInput {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("SourceInput")
+            .field("name", &self.name)
+            .field("source_type", &self.source_type)
+            .field("url", &self.url)
+            .field("username", &self.username)
+            .field("password", &self.password.as_ref().map(|_| "[redacted]"))
+            .finish()
+    }
+}
+
+impl From<SourceInput> for SourceConfig {
+    fn from(input: SourceInput) -> Self {
+        Self {
+            name: input.name.trim().to_string(),
+            source_type: input.source_type,
+            url: input.url.trim().to_string(),
+            username: input
+                .username
+                .map(|value| value.trim().to_string())
+                .filter(|value| !value.is_empty()),
+            password: input.password.filter(|value| !value.is_empty()),
         }
     }
 }
@@ -189,6 +250,64 @@ pub async fn refresh_all_sources(
     Ok(summaries)
 }
 
+/// Returns the editable connection details of a source, without its password.
+#[tauri::command]
+pub async fn get_source_connection(
+    state: State<'_, AppState>,
+    source_id: String,
+) -> Result<SourceConnection, CommandError> {
+    let source_id = parse_source_id(source_id)?;
+    let source = with_database(&state.database, move |database| {
+        SourceRepository::new(database).get_source(&source_id)
+    })
+    .await?
+    .ok_or(IptvError::SourceNotFound)?;
+    Ok(SourceConnection::from_source(&source))
+}
+
+/// Validates the configuration against the provider, then saves the source with
+/// its first channel cache. Invalid sources are never stored.
+#[tauri::command]
+pub async fn create_source(
+    state: State<'_, AppState>,
+    input: SourceInput,
+) -> Result<SourceSummary, CommandError> {
+    let source = state.sync.add_source(SourceConfig::from(input)).await?;
+    Ok(SourceSummary::from_source(
+        &source,
+        state.sync.state_of(&source.id),
+    ))
+}
+
+/// Updates a source, validating connection changes before overwriting anything.
+#[tauri::command]
+pub async fn update_source(
+    state: State<'_, AppState>,
+    source_id: String,
+    input: SourceInput,
+) -> Result<SourceSummary, CommandError> {
+    let source_id = parse_source_id(source_id)?;
+    let source = state
+        .sync
+        .update_source(&source_id, SourceConfig::from(input))
+        .await?;
+    Ok(SourceSummary::from_source(
+        &source,
+        state.sync.state_of(&source.id),
+    ))
+}
+
+/// Deletes a source and its cached channels.
+#[tauri::command]
+pub async fn delete_source(
+    state: State<'_, AppState>,
+    source_id: String,
+) -> Result<(), CommandError> {
+    let source_id = parse_source_id(source_id)?;
+    state.sync.delete_source(&source_id).await?;
+    Ok(())
+}
+
 fn parse_source_id(raw: String) -> Result<SourceId, CommandError> {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
@@ -244,6 +363,7 @@ mod tests {
         assert!(!object.contains_key("password"));
         assert!(!object.contains_key("username"));
         assert!(!json.to_string().contains("s3cret"));
+        assert_eq!(object["url"], "http://xtream.example:8080/");
         assert_eq!(object["source_type"], "xtream");
         assert_eq!(object["sync_state"]["status"], "idle");
         assert_eq!(object["last_sync_at"], "2023-11-14T22:13:20Z");
@@ -260,6 +380,73 @@ mod tests {
         );
 
         assert_eq!(summary.url, "http://panel.example/get.php");
+        assert!(!serde_json::to_string(&summary)
+            .expect("serialize")
+            .contains("s3cret"));
+    }
+
+    #[test]
+    fn source_connection_round_trips_the_stored_url_without_password() {
+        let stored = source(SourceType::Xtream, "http://xtream.example:8080");
+        let connection = SourceConnection::from_source(&stored);
+        let json = serde_json::to_value(&connection).expect("serialize");
+        assert!(!json.as_object().expect("object").contains_key("password"));
+
+        let input = SourceInput {
+            name: stored.name.clone(),
+            source_type: stored.source_type,
+            url: connection.url.clone(),
+            username: connection.username.clone(),
+            password: None,
+        };
+
+        let config = SourceConfig::from(input);
+
+        assert_eq!(config.url, stored.url);
+        assert_eq!(config.username, stored.username);
+    }
+
+    #[test]
+    fn source_input_debug_redacts_password() {
+        let input = SourceInput {
+            name: "Home".to_string(),
+            source_type: SourceType::Xtream,
+            url: "http://host.example".to_string(),
+            username: Some("alice".to_string()),
+            password: Some("s3cret".to_string()),
+        };
+
+        let debug = format!("{input:?}");
+
+        assert!(debug.contains("[redacted]"));
+        assert!(!debug.contains("s3cret"));
+    }
+
+    #[test]
+    fn source_input_trims_fields_and_treats_empty_password_as_absent() {
+        let config = SourceConfig::from(SourceInput {
+            name: "  Home  ".to_string(),
+            source_type: SourceType::Xtream,
+            url: " http://host.example ".to_string(),
+            username: Some(" alice ".to_string()),
+            password: Some(String::new()),
+        });
+
+        assert_eq!(config.name, "Home");
+        assert_eq!(config.url, "http://host.example");
+        assert_eq!(config.username.as_deref(), Some("alice"));
+        assert_eq!(config.password, None);
+    }
+
+    #[test]
+    fn source_input_deserializes_lowercase_source_types() {
+        let input: SourceInput = serde_json::from_str(
+            r#"{"name":"A","source_type":"m3u","url":"http://x.example/list.m3u"}"#,
+        )
+        .expect("deserialize");
+
+        assert_eq!(input.source_type, SourceType::M3u);
+        assert_eq!(input.username, None);
     }
 
     #[test]
