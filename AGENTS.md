@@ -1,6 +1,6 @@
 # Agent instructions
 
-All code, comments, identifiers, and UI text must be in English.
+Vela is an open-source project. Use English for all project communication, including assistant responses, documentation, issues, pull requests, and commit messages, as well as code, comments, identifiers, and UI text.
 
 ## Project
 
