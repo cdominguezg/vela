@@ -15,6 +15,9 @@ use crate::iptv::{
     SourceId, SourceRepository, SourceType,
 };
 
+/// Emitted with a `SyncStateChanged` payload whenever a source changes sync state.
+pub const SYNC_STATE_CHANGED_EVENT: &str = "iptv://sync-state-changed";
+
 pub struct AppState {
     pub database: Arc<Database>,
     pub sync: Arc<SourceSyncService>,

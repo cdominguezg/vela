@@ -4,10 +4,10 @@ pub mod iptv;
 
 use std::sync::Arc;
 
-use tauri::Manager;
+use tauri::{Emitter, Manager};
 use time::OffsetDateTime;
 
-use commands::iptv::AppState;
+use commands::iptv::{AppState, SYNC_STATE_CHANGED_EVENT};
 use db::Database;
 use iptv::sync::SourceSyncService;
 
@@ -21,9 +21,15 @@ pub fn run() {
             std::fs::create_dir_all(&data_dir)?;
             let database = Arc::new(Database::open(&data_dir.join(DATABASE_FILE))?);
 
-            let sync = Arc::new(SourceSyncService::new(Arc::clone(&database), |change| {
-                log::debug!("Sync state changed: {change:?}");
-            })?);
+            let handle = app.handle().clone();
+            let sync = Arc::new(SourceSyncService::new(
+                Arc::clone(&database),
+                move |change| {
+                    if let Err(error) = handle.emit(SYNC_STATE_CHANGED_EVENT, &change) {
+                        log::warn!("Cannot emit sync state event: {error}");
+                    }
+                },
+            )?);
             app.manage(AppState {
                 database,
                 sync: Arc::clone(&sync),
