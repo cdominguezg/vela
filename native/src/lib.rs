@@ -1,3 +1,4 @@
+mod commands;
 pub mod db;
 pub mod iptv;
 
@@ -6,6 +7,7 @@ use std::sync::Arc;
 use tauri::Manager;
 use time::OffsetDateTime;
 
+use commands::iptv::AppState;
 use db::Database;
 use iptv::sync::SourceSyncService;
 
@@ -19,9 +21,13 @@ pub fn run() {
             std::fs::create_dir_all(&data_dir)?;
             let database = Arc::new(Database::open(&data_dir.join(DATABASE_FILE))?);
 
-            let sync = Arc::new(SourceSyncService::new(database, |change| {
+            let sync = Arc::new(SourceSyncService::new(Arc::clone(&database), |change| {
                 log::debug!("Sync state changed: {change:?}");
             })?);
+            app.manage(AppState {
+                database,
+                sync: Arc::clone(&sync),
+            });
 
             // Cached data is available now; stale sources refresh in the background.
             tauri::async_runtime::spawn(async move {
@@ -29,6 +35,12 @@ pub fn run() {
             });
             Ok(())
         })
+        .invoke_handler(tauri::generate_handler![
+            commands::iptv::list_sources,
+            commands::iptv::list_channels,
+            commands::iptv::refresh_source,
+            commands::iptv::refresh_all_sources,
+        ])
         .run(tauri::generate_context!())
         .expect("error while running Vela");
 }
