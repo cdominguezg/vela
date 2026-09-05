@@ -31,11 +31,11 @@ The current repository is a desktop scaffold; playback and provider support are 
 
 - Install dependencies with npm ci.
 - Run the desktop app with npm run tauri dev; npm run dev starts only the frontend.
-- Run npm run build, npm run check, and npm run test:rust before handing off relevant changes.
+- Run npm run build, npm run check, npm run test:rust, and npm run test:ui before handing off relevant changes.
 - Follow DESIGN_SYSTEM.md for every visual decision; add tokens only there.
 - Use the Node.js test runner for TypeScript/Node tests and follow existing test conventions.
 - Use assert.strictEqual or assert.deepStrictEqual instead of assert.equal or assert.deepEqual.
-- When a test wrapper supports it, run a single spec by appending -- --paths <relative-test-path>. No Node test wrapper exists in this scaffold yet.
+- Run frontend tests with npm run test:ui (Node test runner over ui/src/**/*.test.ts, type-stripped natively). Run a single spec with node --test <relative-test-path>. Frontend logic lives in DOM-free modules (controller, model, validation, format) so tests need no DOM environment.
 - Use cargo test for Rust tests. Add meaningful tests as behavior is introduced.
 - Consult official Node.js, Rust, and Tauri documentation when needed.
 

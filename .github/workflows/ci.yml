@@ -56,5 +56,8 @@ jobs:
       - name: Build frontend
         run: npm run build
 
+      - name: Run frontend tests
+        run: npm run test:ui
+
       - name: Run Rust tests
         run: npm run test:rust
