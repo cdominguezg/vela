@@ -3,6 +3,7 @@ import { listen } from "@tauri-apps/api/event";
 
 import {
   SYNC_STATE_CHANGED_EVENT,
+  type ChannelSummaryDto,
   type IptvApi,
   type RefreshResultDto,
   type SourceConnectionDto,
@@ -15,6 +16,7 @@ export function createTauriIptvApi(): IptvApi {
     listSources: () => invoke<SourceSummaryDto[]>("list_sources"),
     getSourceConnection: (sourceId) =>
       invoke<SourceConnectionDto>("get_source_connection", { sourceId }),
+    listChannels: (sourceId) => invoke<ChannelSummaryDto[]>("list_channels", { sourceId }),
     createSource: (input) => invoke<SourceSummaryDto>("create_source", { input }),
     updateSource: (sourceId, input) =>
       invoke<SourceSummaryDto>("update_source", { sourceId, input }),

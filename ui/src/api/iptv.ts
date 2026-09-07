@@ -44,6 +44,16 @@ export interface SourceConnectionDto {
   username: string | null;
 }
 
+/** Cached channel as exposed by the backend. Never includes the stream URL. */
+export interface ChannelSummaryDto {
+  id: string;
+  source_id: string;
+  external_id: string | null;
+  name: string;
+  logo_url: string | null;
+  group_name: string | null;
+}
+
 export interface SourceInputDto {
   name: string;
   source_type: SourceTypeDto;
@@ -72,6 +82,8 @@ export const SYNC_STATE_CHANGED_EVENT = "iptv://sync-state-changed";
 export interface IptvApi {
   listSources(): Promise<SourceSummaryDto[]>;
   getSourceConnection(sourceId: string): Promise<SourceConnectionDto>;
+  /** Reads cached channels only; never contacts the provider. */
+  listChannels(sourceId: string): Promise<ChannelSummaryDto[]>;
   createSource(input: SourceInputDto): Promise<SourceSummaryDto>;
   updateSource(sourceId: string, input: SourceInputDto): Promise<SourceSummaryDto>;
   deleteSource(sourceId: string): Promise<void>;
