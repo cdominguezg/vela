@@ -46,9 +46,19 @@ impl<'a> SourceRepository<'a> {
     }
 
     pub fn create_source(&self, config: SourceConfig) -> Result<Source, IptvError> {
+        self.create_source_with_id(SourceId::generate(), config)
+    }
+
+    /// Creates a source under an id reserved beforehand, such as the one its first
+    /// channels were fetched with, so their derived ids remain valid once stored.
+    pub(crate) fn create_source_with_id(
+        &self,
+        id: SourceId,
+        config: SourceConfig,
+    ) -> Result<Source, IptvError> {
         let now = now();
         let source = Source {
-            id: SourceId::generate(),
+            id,
             name: config.name,
             source_type: config.source_type,
             url: config.url,

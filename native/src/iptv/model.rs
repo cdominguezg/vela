@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::fmt;
 
 use serde::{Deserialize, Serialize};
@@ -30,17 +31,57 @@ impl fmt::Display for SourceId {
     }
 }
 
+/// UUID v5 namespace of channel identifiers. Never change it: every stored
+/// channel id, and anything that references one, is derived from it.
+const CHANNEL_ID_NAMESPACE: Uuid = Uuid::from_u128(0xf20bcb24_f04c_4c84_b881_00000d67c800);
+
+/// Separates the parts hashed into a channel id. Keys may contain it (an M3U URL
+/// is arbitrary text), yet the encoding stays unambiguous as long as the source
+/// id does not: stored source ids are UUIDs from `SourceId::generate`, and the
+/// occurrence is always the last, numeric part, so `source␟key␟occurrence`
+/// splits in exactly one way.
+const KEY_SEPARATOR: char = '\u{1f}';
+
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize)]
 #[serde(transparent)]
 pub struct ChannelId(String);
 
 impl ChannelId {
-    pub fn generate() -> Self {
-        Self(Uuid::new_v4().to_string())
+    /// Deterministic id of a channel, so the same provider channel keeps its id
+    /// across syncs. `natural_key` is the provider's identity of the channel within
+    /// the source and `occurrence` tells apart channels that share that key.
+    pub fn derive(source_id: &SourceId, natural_key: &str, occurrence: usize) -> Self {
+        let name = format!("{source_id}{KEY_SEPARATOR}{natural_key}{KEY_SEPARATOR}{occurrence}");
+        Self(Uuid::new_v5(&CHANNEL_ID_NAMESPACE, name.as_bytes()).to_string())
     }
 
     pub fn as_str(&self) -> &str {
         &self.0
+    }
+}
+
+/// Assigns channel ids while a provider normalizes the channels of one source.
+/// Channels sharing a natural key are numbered in provider order, so ids stay
+/// unique within the source and a key's first channel keeps its id when later
+/// duplicates appear or disappear.
+pub struct ChannelIdAllocator {
+    source_id: SourceId,
+    occurrences: HashMap<String, usize>,
+}
+
+impl ChannelIdAllocator {
+    pub fn new(source_id: SourceId) -> Self {
+        Self {
+            source_id,
+            occurrences: HashMap::new(),
+        }
+    }
+
+    pub fn allocate(&mut self, natural_key: &str) -> ChannelId {
+        let occurrence = self.occurrences.entry(natural_key.to_string()).or_default();
+        let id = ChannelId::derive(&self.source_id, natural_key, *occurrence);
+        *occurrence += 1;
+        id
     }
 }
 
@@ -148,4 +189,57 @@ pub struct Channel {
     pub logo_url: Option<String>,
     pub group_name: Option<String>,
     pub stream_url: String,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn source(id: &str) -> SourceId {
+        SourceId::from(id.to_string())
+    }
+
+    #[test]
+    fn derived_channel_id_is_a_stable_uuid_v5() {
+        let first = ChannelId::derive(&source("source-1"), "123", 0);
+        let second = ChannelId::derive(&source("source-1"), "123", 0);
+
+        assert_eq!(first, second);
+        let uuid = Uuid::parse_str(first.as_str()).expect("valid uuid");
+        assert_eq!(uuid.get_version_num(), 5);
+    }
+
+    #[test]
+    fn derived_channel_id_depends_on_source_key_and_occurrence() {
+        let base = ChannelId::derive(&source("source-1"), "123", 0);
+
+        assert_ne!(base, ChannelId::derive(&source("source-2"), "123", 0));
+        assert_ne!(base, ChannelId::derive(&source("source-1"), "124", 0));
+        assert_ne!(base, ChannelId::derive(&source("source-1"), "123", 1));
+    }
+
+    #[test]
+    fn allocator_numbers_duplicate_keys_in_order() {
+        let source_id = source("source-1");
+        let mut allocator = ChannelIdAllocator::new(source_id.clone());
+
+        let ids = ["a", "b", "a", "a"].map(|key| allocator.allocate(key));
+
+        assert_eq!(ids[0], ChannelId::derive(&source_id, "a", 0));
+        assert_eq!(ids[1], ChannelId::derive(&source_id, "b", 0));
+        assert_eq!(ids[2], ChannelId::derive(&source_id, "a", 1));
+        assert_eq!(ids[3], ChannelId::derive(&source_id, "a", 2));
+    }
+
+    #[test]
+    fn allocators_of_the_same_source_agree() {
+        let keys = ["a", "b", "a"];
+        let mut first = ChannelIdAllocator::new(source("source-1"));
+        let mut second = ChannelIdAllocator::new(source("source-1"));
+
+        assert_eq!(
+            keys.map(|key| first.allocate(key)),
+            keys.map(|key| second.allocate(key))
+        );
+    }
 }

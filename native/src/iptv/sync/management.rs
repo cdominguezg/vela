@@ -3,8 +3,7 @@
 
 use crate::db;
 use crate::iptv::{
-    with_database, Channel, ChannelRepository, IptvError, Source, SourceConfig, SourceId,
-    SourceRepository,
+    with_database, ChannelRepository, IptvError, Source, SourceConfig, SourceId, SourceRepository,
 };
 
 use super::provider::Provider;
@@ -18,16 +17,17 @@ impl SourceSyncService {
         validate_config(&config)?;
         log::info!("Validating new {} source", config.source_type.as_str());
 
-        let provisional_id = SourceId::generate();
-        let provider = Provider::for_config(provisional_id, &config, self.client.clone())?;
+        // Channel ids derive from the source id, so the source is stored under the
+        // same id its channels are fetched with.
+        let source_id = SourceId::generate();
+        let provider = Provider::for_config(source_id.clone(), &config, self.client.clone())?;
         let channels = provider.fetch_channels().await?;
         let channel_count = channels.len();
 
         let source = with_database(&self.database, move |database| {
             database.transaction(|connection| {
                 let sources = SourceRepository::with_connection(connection);
-                let source = sources.create_source(config)?;
-                let channels = reassign_source(channels, &source.id);
+                let source = sources.create_source_with_id(source_id, config)?;
                 ChannelRepository::with_connection(connection)
                     .replace_channels_for_source(&source.id, &channels)?;
                 let synced_at = db::now();
@@ -183,14 +183,4 @@ fn validate_config(config: &SourceConfig) -> Result<(), IptvError> {
         }
     }
     Ok(())
-}
-
-fn reassign_source(channels: Vec<Channel>, source_id: &SourceId) -> Vec<Channel> {
-    channels
-        .into_iter()
-        .map(|channel| Channel {
-            source_id: source_id.clone(),
-            ..channel
-        })
-        .collect()
 }

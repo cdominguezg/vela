@@ -4,7 +4,7 @@ use std::collections::HashMap;
 
 use reqwest::Client;
 
-use super::{Channel, ChannelId, IptvError, IptvSource, SourceId};
+use super::{Channel, ChannelId, ChannelIdAllocator, IptvError, IptvSource, SourceId};
 
 use api::{LiveCategory, LiveStream, XtreamClient};
 
@@ -43,11 +43,13 @@ impl IptvSource for XtreamSource {
         );
 
         let category_names = category_names_by_id(&categories);
+        let mut ids = ChannelIdAllocator::new(self.source_id.clone());
         let channels = streams
             .iter()
             .map(|stream| {
                 let stream_url = self.client.live_stream_url(&stream.stream_id)?;
                 Ok(map_live_stream(
+                    ids.allocate(&live_stream_key(&stream.stream_id)),
                     &self.source_id,
                     stream,
                     &category_names,
@@ -77,7 +79,16 @@ fn category_names_by_id(categories: &[LiveCategory]) -> HashMap<&str, &str> {
         .collect()
 }
 
+/// Identity of a live stream: its `stream_id`, which survives renames, category
+/// moves, credential changes and server URL changes. The prefix keeps it apart
+/// from other Xtream id spaces (VOD, series) that reuse the same numbers.
+fn live_stream_key(stream_id: &str) -> String {
+    format!("live:{stream_id}")
+}
+
+/// `id` derives from `live_stream_key`.
 fn map_live_stream(
+    id: ChannelId,
     source_id: &SourceId,
     stream: &LiveStream,
     category_names: &HashMap<&str, &str>,
@@ -90,7 +101,7 @@ fn map_live_stream(
         .map(|name| name.to_string());
 
     Channel {
-        id: ChannelId::generate(),
+        id,
         source_id: source_id.clone(),
         external_id: Some(stream.stream_id.clone()),
         name: stream.name.clone(),
@@ -136,13 +147,29 @@ mod tests {
         let streams = parse_live_streams(STREAMS).expect("valid streams");
         let client = client();
         let names = category_names_by_id(&categories);
+        let mut ids = ChannelIdAllocator::new(source_id.clone());
         streams
             .iter()
             .map(|stream| {
                 let url = client.live_stream_url(&stream.stream_id).expect("url");
-                map_live_stream(&source_id, stream, &names, url)
+                map_live_stream(
+                    ids.allocate(&live_stream_key(&stream.stream_id)),
+                    &source_id,
+                    stream,
+                    &names,
+                    url,
+                )
             })
             .collect()
+    }
+
+    #[test]
+    fn channel_ids_derive_from_stream_id() {
+        let channels = mapped_channels();
+        let source_id = SourceId::from("source-x".to_string());
+
+        assert_eq!(channels[0].id, ChannelId::derive(&source_id, "live:123", 0));
+        assert_eq!(channels[1].id, ChannelId::derive(&source_id, "live:456", 0));
     }
 
     #[test]
