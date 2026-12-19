@@ -13,7 +13,9 @@ pub mod xtream;
 
 pub use channel_repository::ChannelRepository;
 pub use error::{IptvError, IptvErrorKind};
-pub use model::{Channel, ChannelId, Source, SourceConfig, SourceId, SourceType};
+pub use model::{
+    Channel, ChannelId, ChannelIdAllocator, Source, SourceConfig, SourceId, SourceType,
+};
 pub use provider::IptvSource;
 pub use source_repository::SourceRepository;
 

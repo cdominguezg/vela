@@ -231,3 +231,49 @@ async fn manual_refresh_ignores_stale_threshold() {
 
     assert_eq!(harness.hits.of("/list.m3u"), 1);
 }
+
+#[tokio::test]
+async fn repeated_refreshes_keep_channel_ids() {
+    let harness = Harness::start().await;
+    let source = harness.add_m3u_source("/list.m3u");
+
+    harness
+        .service
+        .refresh_source(&source.id)
+        .await
+        .expect("first refresh");
+    let first = harness.channels(&source.id);
+    harness
+        .service
+        .refresh_source(&source.id)
+        .await
+        .expect("second refresh");
+
+    assert_eq!(first.len(), 2);
+    assert_eq!(harness.channels(&source.id), first);
+}
+
+#[tokio::test]
+async fn refresh_keeps_ids_of_channels_still_offered_and_drops_the_rest() {
+    let harness = Harness::start().await;
+    let source = harness.add_m3u_source("/rotating.m3u");
+    harness
+        .service
+        .refresh_source(&source.id)
+        .await
+        .expect("first refresh");
+    let first = harness.channels(&source.id);
+
+    harness
+        .service
+        .refresh_source(&source.id)
+        .await
+        .expect("second refresh");
+    let second = harness.channels(&source.id);
+
+    let names: Vec<_> = second.iter().map(|channel| channel.name.as_str()).collect();
+    assert_eq!(names, vec!["BBC One HD", "BBC Three"]);
+    assert_eq!(second[0].id, first[0].id);
+    assert!(second[0].stream_url.ends_with("?token=rotated"));
+    assert!(second.iter().all(|channel| channel.id != first[1].id));
+}

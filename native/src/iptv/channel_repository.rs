@@ -1,3 +1,5 @@
+use std::collections::HashSet;
+
 use rusqlite::{params, Connection, Row};
 
 use crate::db::{now, to_unix_timestamp, Database};
@@ -37,14 +39,20 @@ impl<'a> ChannelRepository<'a> {
         })
     }
 
-    /// Atomically swaps the cached channel set of a source. If any insert fails the
-    /// transaction rolls back and the previous channels remain untouched. When the
-    /// caller already runs inside a transaction, that outer transaction is reused.
+    /// Atomically swaps the cached channel set of a source. Channels are matched by
+    /// id: changed rows are updated in place, unchanged ones left untouched (so
+    /// `updated_at` is the time of the last change), new ones inserted and missing
+    /// ones deleted, so a channel that is still offered keeps its row across syncs. A
+    /// batch with duplicated ids or channels of another source is rejected before
+    /// anything is written. If any write fails the transaction rolls back and the
+    /// previous channels remain untouched. When the caller already runs inside a
+    /// transaction, that outer transaction is reused.
     pub fn replace_channels_for_source(
         &self,
         source_id: &SourceId,
         channels: &[Channel],
     ) -> Result<(), IptvError> {
+        let incoming_ids = validated_ids(source_id, channels)?;
         self.store.with(|connection| {
             let own_transaction = if connection.is_autocommit() {
                 log::debug!(
@@ -55,18 +63,38 @@ impl<'a> ChannelRepository<'a> {
                 None
             };
 
-            connection.execute(
-                "DELETE FROM channels WHERE source_id = ?1",
-                [source_id.as_str()],
-            )?;
+            let stale_ids = {
+                let mut select = connection.prepare("SELECT id FROM channels WHERE source_id = ?1")?;
+                let existing_ids = select
+                    .query_map([source_id.as_str()], |row| row.get::<_, String>(0))?
+                    .collect::<rusqlite::Result<Vec<_>>>()?;
+                existing_ids
+                    .into_iter()
+                    .filter(|id| !incoming_ids.contains(id.as_str()))
+                    .collect::<Vec<_>>()
+            };
 
             let now = to_unix_timestamp(now());
-            let mut insert = connection.prepare(
+            let mut upsert = connection.prepare(
                 "INSERT INTO channels (id, source_id, external_id, name, logo_url, group_name, stream_url, position, created_at, updated_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?9)",
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?9)
+                 ON CONFLICT (id) DO UPDATE SET
+                     external_id = excluded.external_id,
+                     name = excluded.name,
+                     logo_url = excluded.logo_url,
+                     group_name = excluded.group_name,
+                     stream_url = excluded.stream_url,
+                     position = excluded.position,
+                     updated_at = excluded.updated_at
+                 WHERE channels.external_id IS NOT excluded.external_id
+                     OR channels.name IS NOT excluded.name
+                     OR channels.logo_url IS NOT excluded.logo_url
+                     OR channels.group_name IS NOT excluded.group_name
+                     OR channels.stream_url IS NOT excluded.stream_url
+                     OR channels.position IS NOT excluded.position",
             )?;
             for (position, channel) in channels.iter().enumerate() {
-                insert.execute(params![
+                upsert.execute(params![
                     channel.id.as_str(),
                     channel.source_id.as_str(),
                     channel.external_id,
@@ -78,14 +106,21 @@ impl<'a> ChannelRepository<'a> {
                     now,
                 ])?;
             }
-            drop(insert);
+            drop(upsert);
+
+            let mut delete = connection.prepare("DELETE FROM channels WHERE id = ?1")?;
+            for id in &stale_ids {
+                delete.execute([id])?;
+            }
+            drop(delete);
 
             if let Some(transaction) = own_transaction {
                 transaction.commit()?;
             }
             log::info!(
-                "Channel replacement completed for source {source_id}: {} channels",
-                channels.len()
+                "Channel replacement completed for source {source_id}: {} channels, {} removed",
+                channels.len(),
+                stale_ids.len()
             );
             Ok(())
         })
@@ -103,6 +138,30 @@ impl<'a> ChannelRepository<'a> {
     }
 }
 
+/// Ids of a channel batch. The upsert would silently merge duplicated ids or
+/// update another source's rows, so such a batch is a programming error.
+fn validated_ids<'c>(
+    source_id: &SourceId,
+    channels: &'c [Channel],
+) -> Result<HashSet<&'c str>, IptvError> {
+    let mut ids = HashSet::with_capacity(channels.len());
+    for channel in channels {
+        if &channel.source_id != source_id {
+            return Err(IptvError::Unknown(format!(
+                "channel {} does not belong to source {source_id}",
+                channel.id
+            )));
+        }
+        if !ids.insert(channel.id.as_str()) {
+            return Err(IptvError::Unknown(format!(
+                "duplicated channel id {} for source {source_id}",
+                channel.id
+            )));
+        }
+    }
+    Ok(ids)
+}
+
 fn map_channel(row: &Row<'_>) -> rusqlite::Result<Channel> {
     Ok(Channel {
         id: ChannelId::from(row.get::<_, String>("id")?),
@@ -117,6 +176,8 @@ fn map_channel(row: &Row<'_>) -> rusqlite::Result<Channel> {
 
 #[cfg(test)]
 mod tests {
+    use rusqlite::OptionalExtension;
+
     use super::*;
     use crate::iptv::{SourceConfig, SourceRepository, SourceType};
 
@@ -136,7 +197,7 @@ mod tests {
 
     fn channel(source_id: &SourceId, name: &str) -> Channel {
         Channel {
-            id: ChannelId::generate(),
+            id: ChannelId::derive(source_id, name, 0),
             source_id: source_id.clone(),
             external_id: Some(format!("{name}.id")),
             name: name.to_string(),
@@ -189,32 +250,163 @@ mod tests {
         assert_eq!(names(&listed), vec!["New A"]);
     }
 
+    fn renamed(channel: &Channel) -> Channel {
+        Channel {
+            name: format!("{} renamed", channel.name),
+            group_name: Some("Other group".to_string()),
+            ..channel.clone()
+        }
+    }
+
+    fn assert_failed_replacement_keeps(
+        database: &Database,
+        source_id: &SourceId,
+        trigger: &str,
+        batch: &[Channel],
+        old: &[Channel],
+    ) {
+        database
+            .connection()
+            .execute_batch(trigger)
+            .expect("create trigger");
+        let repository = ChannelRepository::new(database);
+
+        let result = repository.replace_channels_for_source(source_id, batch);
+
+        assert!(matches!(result, Err(IptvError::Database(_))));
+        let listed = repository.list_channels_by_source(source_id).expect("list");
+        assert_eq!(listed, old);
+    }
+
     #[test]
-    fn failed_replacement_rolls_back_and_keeps_old_channels() {
+    fn failed_upsert_rolls_back_updates_and_inserts() {
         let (database, source_id) = database_with_source();
-        let repository = ChannelRepository::new(&database);
         let old = vec![channel(&source_id, "Old A"), channel(&source_id, "Old B")];
-        repository
+        ChannelRepository::new(&database)
             .replace_channels_for_source(&source_id, &old)
             .expect("initial replace");
 
-        // A duplicated primary key makes the third insert fail mid-transaction.
+        // The update of Old A and the insert of New A both run before Boom fails.
+        assert_failed_replacement_keeps(
+            &database,
+            &source_id,
+            "CREATE TEMP TRIGGER fail_on_boom BEFORE INSERT ON channels
+             WHEN NEW.name = 'Boom' BEGIN SELECT RAISE(ABORT, 'boom'); END;",
+            &[
+                renamed(&old[0]),
+                channel(&source_id, "New A"),
+                channel(&source_id, "Boom"),
+            ],
+            &old,
+        );
+    }
+
+    #[test]
+    fn failed_stale_delete_rolls_back_the_whole_replacement() {
+        let (database, source_id) = database_with_source();
+        let old = vec![channel(&source_id, "Old A"), channel(&source_id, "Old B")];
+        ChannelRepository::new(&database)
+            .replace_channels_for_source(&source_id, &old)
+            .expect("initial replace");
+
+        // Old B is no longer offered, so its delete runs last and fails.
+        assert_failed_replacement_keeps(
+            &database,
+            &source_id,
+            "CREATE TEMP TRIGGER fail_on_delete BEFORE DELETE ON channels
+             BEGIN SELECT RAISE(ABORT, 'delete refused'); END;",
+            &[renamed(&old[0]), channel(&source_id, "New A")],
+            &old,
+        );
+    }
+
+    fn assert_batch_rejected(database: &Database, source_id: &SourceId, batch: &[Channel]) {
+        let repository = ChannelRepository::new(database);
+        repository
+            .replace_channels_for_source(source_id, &[channel(source_id, "Old")])
+            .expect("seed");
+
+        let result = repository.replace_channels_for_source(source_id, batch);
+
+        assert!(matches!(result, Err(IptvError::Unknown(_))));
+        let listed = repository.list_channels_by_source(source_id).expect("list");
+        assert_eq!(names(&listed), vec!["Old"]);
+    }
+
+    #[test]
+    fn batch_with_duplicated_ids_is_rejected_without_writing() {
+        let (database, source_id) = database_with_source();
         let duplicated = channel(&source_id, "Dup");
-        let broken = vec![
-            channel(&source_id, "New A"),
+        let batch = vec![
             duplicated.clone(),
             Channel {
                 name: "Dup again".to_string(),
                 ..duplicated
             },
         ];
-        let result = repository.replace_channels_for_source(&source_id, &broken);
 
-        assert!(matches!(result, Err(IptvError::Database(_))));
+        assert_batch_rejected(&database, &source_id, &batch);
+    }
+
+    #[test]
+    fn batch_with_channels_of_another_source_is_rejected_without_writing() {
+        let (database, source_id) = database_with_source();
+        let other = SourceId::from("other".to_string());
+        let batch = vec![channel(&source_id, "Mine"), channel(&other, "Foreign")];
+
+        assert_batch_rejected(&database, &source_id, &batch);
+    }
+
+    /// `(created_at, updated_at)` of a stored channel.
+    fn timestamps_of(database: &Database, id: &ChannelId) -> Option<(i64, i64)> {
+        database
+            .connection()
+            .query_row(
+                "SELECT created_at, updated_at FROM channels WHERE id = ?1",
+                [id.as_str()],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()
+            .expect("query timestamps")
+    }
+
+    #[test]
+    fn replacement_updates_changed_rows_only_and_removes_missing_ones() {
+        let (database, source_id) = database_with_source();
+        let repository = ChannelRepository::new(&database);
+        let unchanged = channel(&source_id, "Unchanged");
+        let kept = channel(&source_id, "Kept");
+        let dropped = channel(&source_id, "Dropped");
+        repository
+            .replace_channels_for_source(
+                &source_id,
+                &[unchanged.clone(), kept.clone(), dropped.clone()],
+            )
+            .expect("initial replace");
+        database
+            .connection()
+            .execute("UPDATE channels SET created_at = 1, updated_at = 1", [])
+            .expect("backdate rows");
+
+        let renamed = renamed(&kept);
+        let added = channel(&source_id, "Added");
+        repository
+            .replace_channels_for_source(
+                &source_id,
+                &[unchanged.clone(), renamed.clone(), added.clone()],
+            )
+            .expect("second replace");
+
         let listed = repository
             .list_channels_by_source(&source_id)
             .expect("list");
-        assert_eq!(names(&listed), vec!["Old A", "Old B"]);
+        assert_eq!(listed, vec![unchanged.clone(), renamed, added]);
+        assert_eq!(timestamps_of(&database, &unchanged.id), Some((1, 1)));
+        let (kept_created_at, kept_updated_at) =
+            timestamps_of(&database, &kept.id).expect("kept row");
+        assert_eq!(kept_created_at, 1);
+        assert!(kept_updated_at > 1);
+        assert_eq!(timestamps_of(&database, &dropped.id), None);
     }
 
     #[test]

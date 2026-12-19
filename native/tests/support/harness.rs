@@ -22,6 +22,14 @@ pub const PLAYLIST: &str = concat!(
     "#EXTINF:-1 group-title=\"UK\",BBC Two\nhttp://provider.example/live/124\n",
 );
 
+/// What `/rotating.m3u` serves from its second request on: BBC One renamed with a
+/// rotated stream token, BBC Two dropped and BBC Three added.
+pub const ROTATED_PLAYLIST: &str = concat!(
+    "#EXTM3U\n",
+    "#EXTINF:-1 tvg-id=\"bbc1.uk\" group-title=\"UK\",BBC One HD\nhttp://provider.example/live/123?token=rotated\n",
+    "#EXTINF:-1 group-title=\"UK\",BBC Three\nhttp://provider.example/live/125\n",
+);
+
 const SLOW_RESPONSE: Duration = Duration::from_millis(300);
 
 /// Counts requests per path and serves playlists, failures, or slow responses.
@@ -29,13 +37,12 @@ const SLOW_RESPONSE: Duration = Duration::from_millis(300);
 pub struct Hits(pub Arc<Mutex<HashMap<String, usize>>>);
 
 impl Hits {
-    pub fn record(&self, target: &str) {
-        *self
-            .0
-            .lock()
-            .expect("hits lock")
-            .entry(target.to_string())
-            .or_default() += 1;
+    /// Records a request and returns how many `target` has received, this one included.
+    pub fn record(&self, target: &str) -> usize {
+        let mut hits = self.0.lock().expect("hits lock");
+        let count = hits.entry(target.to_string()).or_default();
+        *count += 1;
+        *count
     }
 
     pub fn of(&self, target: &str) -> usize {
@@ -54,9 +61,16 @@ pub const LIVE_STREAMS: &str = r#"[
     {"num": 1, "name": "BBC One", "stream_type": "live", "stream_id": 123, "stream_icon": "", "category_id": "1"}
 ]"#;
 
-pub fn route(target: &str) -> Response {
+/// Xtream passwords the server accepts: the original and a changed one.
+pub const ACCEPTED_PASSWORDS: [&str; 2] = ["s3cret", "rotated"];
+
+/// Answers `target`; `hit` counts the requests to it so far, this one included.
+pub fn route(target: &str, hit: usize) -> Response {
     if target.starts_with("/player_api.php?") {
-        if !target.contains("password=s3cret") {
+        if !ACCEPTED_PASSWORDS
+            .iter()
+            .any(|password| target.contains(&format!("password={password}&")))
+        {
             return Response::status(401);
         }
         if target.ends_with("action=get_live_categories") {
@@ -67,6 +81,7 @@ pub fn route(target: &str) -> Response {
     match target {
         "/fail.m3u" => Response::status(500),
         "/slow.m3u" | "/slow-b.m3u" => Response::ok(PLAYLIST).with_delay(SLOW_RESPONSE),
+        "/rotating.m3u" if hit > 1 => Response::ok(ROTATED_PLAYLIST),
         _ => Response::ok(PLAYLIST),
     }
 }
@@ -85,8 +100,8 @@ impl Harness {
         let server = {
             let hits = hits.clone();
             super::start(move |target| {
-                hits.record(target);
-                route(target)
+                let hit = hits.record(target);
+                route(target, hit)
             })
             .await
         };
@@ -131,14 +146,19 @@ impl Harness {
     pub fn seed_channels(&self, source_id: &SourceId, names: &[&str]) -> Vec<Channel> {
         let channels = names
             .iter()
-            .map(|name| Channel {
-                id: ChannelId::generate(),
-                source_id: source_id.clone(),
-                external_id: None,
-                name: name.to_string(),
-                logo_url: None,
-                group_name: None,
-                stream_url: format!("http://old.example/{name}"),
+            .map(|name| {
+                let stream_url = format!("http://old.example/{name}");
+                Channel {
+                    // Deterministic id. Served playlists never contain these URLs,
+                    // so a refresh always replaces seeded rows.
+                    id: ChannelId::derive(source_id, &format!("url:{stream_url}"), 0),
+                    source_id: source_id.clone(),
+                    external_id: None,
+                    name: name.to_string(),
+                    logo_url: None,
+                    group_name: None,
+                    stream_url,
+                }
             })
             .collect::<Vec<_>>();
         ChannelRepository::new(&self.database)

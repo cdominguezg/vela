@@ -255,3 +255,46 @@ async fn deleting_a_refreshing_source_is_refused() {
     refresh.await.expect("task").expect("refresh completes");
     assert!(harness.source(&source.id).last_sync_at.is_some());
 }
+
+#[tokio::test]
+async fn added_source_keeps_its_channel_ids_on_refresh() {
+    let harness = Harness::start().await;
+    let source = harness
+        .service
+        .add_source(xtream_config(&harness, Some("s3cret")))
+        .await
+        .expect("source added");
+    let added = harness.channels(&source.id);
+
+    harness
+        .service
+        .refresh_source(&source.id)
+        .await
+        .expect("refresh");
+
+    assert_eq!(added.len(), 1);
+    assert_eq!(harness.channels(&source.id), added);
+}
+
+#[tokio::test]
+async fn changing_xtream_credentials_keeps_channel_ids() {
+    let harness = Harness::start().await;
+    let source = harness
+        .service
+        .add_source(xtream_config(&harness, Some("s3cret")))
+        .await
+        .expect("source added");
+    let before = harness.channels(&source.id);
+
+    harness
+        .service
+        .update_source(&source.id, xtream_config(&harness, Some("rotated")))
+        .await
+        .expect("credentials changed");
+
+    let after = harness.channels(&source.id);
+    assert_eq!(after.len(), 1);
+    assert_eq!(after[0].id, before[0].id);
+    assert!(before[0].stream_url.contains("/s3cret/"));
+    assert!(after[0].stream_url.contains("/rotated/"));
+}
