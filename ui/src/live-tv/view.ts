@@ -24,7 +24,15 @@ export function mountLiveTvScreen(
   playback: PlaybackController,
   options: LiveTvViewOptions,
 ): void {
-  const toolbar = new Toolbar(controller);
+  const categories = new CategoryList(controller);
+  const player = new PlayerPanel(playback);
+  const channels = new ChannelList(controller, playback);
+  const details = new ChannelDetails(playback);
+  const toolbar = new Toolbar(
+    controller,
+    () => channels.playFocused(),
+    () => channels.focus(),
+  );
   const body = el("div", { class: "live-tv__body" });
   root.append(
     el("section", { class: "live-tv" }, [
@@ -36,10 +44,13 @@ export function mountLiveTvScreen(
     ]),
   );
 
-  const categories = new CategoryList(controller);
-  const player = new PlayerPanel(playback);
-  const channels = new ChannelList(controller, playback);
-  const details = new ChannelDetails(playback);
+  document.addEventListener("keydown", (event) => {
+    const isFind = event.key.toLowerCase() === "f" && (event.metaKey || event.ctrlKey) && !event.shiftKey && !event.altKey;
+    // Not on other screens nor behind a fullscreen player.
+    if (!isFind || root.hidden || playback.getControls().isFullscreen) return;
+    event.preventDefault();
+    toolbar.focusSearch();
+  });
 
   const render = (state: LiveTvState) => {
     toolbar.render(state);
@@ -55,12 +66,32 @@ export function mountLiveTvScreen(
 class Toolbar {
   readonly element: HTMLElement;
   private readonly select: HTMLSelectElement;
+  private readonly search: HTMLInputElement;
   private readonly status: HTMLElement;
   private readonly statusLabel: Text;
   private readonly refresh: HTMLButtonElement;
   private optionsSignature = "";
 
-  constructor(controller: LiveTvController) {
+  /** `onSubmit` plays the first result; `onLeave` moves on to the results. */
+  constructor(controller: LiveTvController, onSubmit: () => void, onLeave: () => void) {
+    this.search = el("input", {
+      type: "search",
+      class: "field__input channel-search",
+      placeholder: "Search channels",
+      "aria-label": "Search channels",
+      autocomplete: "off",
+      spellcheck: "false",
+    });
+    this.search.addEventListener("input", () => controller.search(this.search.value));
+    this.search.addEventListener("keydown", (event) => {
+      // Enter and arrows belong to the input method while it composes a character.
+      if (event.isComposing) return;
+      if (event.key === "Enter") onSubmit();
+      else if (event.key === "ArrowDown") onLeave();
+      else if (event.key === "Escape") controller.search("");
+      else return;
+      event.preventDefault();
+    });
     this.select = el("select", { class: "source-select", "aria-label": "Source" });
     this.select.addEventListener("change", () => void controller.selectSource(this.select.value));
     this.statusLabel = document.createTextNode("");
@@ -70,12 +101,25 @@ class Toolbar {
     ]);
     this.refresh = el("button", { type: "button", class: "button button--quiet" }, ["Refresh"]);
     this.refresh.addEventListener("click", () => void controller.refreshActiveSource());
-    this.element = el("div", { class: "live-tv__toolbar-actions" }, [this.select, this.status, this.refresh]);
+    this.element = el("div", { class: "live-tv__toolbar-actions" }, [
+      this.search,
+      this.select,
+      this.status,
+      this.refresh,
+    ]);
+  }
+
+  focusSearch(): void {
+    if (this.search.hidden) return;
+    this.search.focus();
+    this.search.select();
   }
 
   render(state: LiveTvState): void {
     const source = state.sources.find((candidate) => candidate.id === state.selectedSourceId);
 
+    this.search.hidden = state.channels.length === 0;
+    if (this.search.value !== state.searchQuery) this.search.value = state.searchQuery;
     this.select.hidden = state.sources.length < 2;
     const signature = state.sources.map((candidate) => `${candidate.id}\u0000${candidate.name}`).join("\u0001");
     if (signature !== this.optionsSignature) {
@@ -266,6 +310,10 @@ class ChannelList {
   private readonly spacer: HTMLElement;
   private readonly rows: HTMLElement;
   private readonly message: HTMLElement;
+  private readonly messageText = document.createTextNode("");
+  private readonly searchAll = el("button", { type: "button", class: "button button--secondary" }, [
+    "Search all channels",
+  ]);
   private readonly failedLogos = new Set<string>();
   private readonly rowNodes = new Map<string, HTMLElement>();
   private channels: ChannelViewModel[] = [];
@@ -281,7 +329,8 @@ class ChannelList {
     this.playback = playback;
     this.rows = el("div", { class: "channel-list__rows" });
     this.spacer = el("div", { class: "channel-list__spacer" }, [this.rows]);
-    this.message = el("div", { class: "channel-list__message" });
+    this.searchAll.addEventListener("click", () => controller.selectCategory(ALL_CHANNELS_KEY));
+    this.message = el("div", { class: "channel-list__message", role: "status" }, [this.messageText, this.searchAll]);
     this.viewport = el(
       "div",
       {
@@ -302,15 +351,27 @@ class ChannelList {
     new ResizeObserver(() => this.scheduleWindow()).observe(this.viewport);
   }
 
+  focus(): void {
+    this.viewport.focus();
+  }
+
+  playFocused(): void {
+    const channel = this.channels[this.focusIndex];
+    if (!channel) return;
+    this.controller.selectChannel(channel.id);
+    void this.playback.play(channel);
+  }
+
   render(state: LiveTvState): void {
     const source = state.sources.find((candidate) => candidate.id === state.selectedSourceId);
     const emptyMessage = channelsEmptyMessage(state, source);
-    this.message.textContent = emptyMessage ?? "";
+    this.messageText.data = emptyMessage ?? "";
+    this.searchAll.hidden = !this.controller.hasMatchesElsewhere();
     this.message.hidden = emptyMessage === null;
     this.viewport.hidden = emptyMessage !== null;
 
     const listChanged = state.visibleChannels !== this.channels;
-    const context = `${state.selectedSourceId ?? ""}\u0000${state.selectedCategory}`;
+    const context = [state.selectedSourceId ?? "", state.selectedCategory, state.searchQuery].join("\u0000");
     const contextChanged = context !== this.context;
     const previousFocusedId = this.channels[this.focusIndex]?.id ?? null;
     this.context = context;
@@ -318,10 +379,15 @@ class ChannelList {
     this.channels = state.visibleChannels;
     this.selectedId = state.selectedChannelId;
 
-    if (listChanged) this.rowNodes.clear();
+    if (listChanged) {
+      this.rowNodes.clear();
+      // Another list may have as many rows as the previous one.
+      this.windowSignature = "";
+    }
     if (listChanged && contextChanged) {
-      // New source or category: start at the selected channel or the top.
-      const selectedIndex = this.channels.findIndex((channel) => channel.id === this.selectedId);
+      // New source or category: start at the selected channel or the top. Search
+      // results always start at the first one, which Enter plays.
+      const selectedIndex = state.searchQuery === "" ? this.channels.findIndex((channel) => channel.id === this.selectedId) : -1;
       this.focusIndex = selectedIndex === -1 ? 0 : selectedIndex;
       if (selectedIndex === -1) this.viewport.scrollTop = 0;
       else this.revealFocused();
@@ -360,10 +426,8 @@ class ChannelList {
       this.showGroup,
       this.channels.length,
     ].join("|");
-    // Rows depend on the channel array identity as well; force a rebuild when it changed.
-    if (signature === this.windowSignature && this.rows.dataset.list === String(this.channels.length)) return;
+    if (signature === this.windowSignature) return;
     this.windowSignature = signature;
-    this.rows.dataset.list = String(this.channels.length);
 
     this.spacer.style.height = `${range.totalHeight}px`;
     this.rows.style.transform = `translateY(${range.offsetTop}px)`;
@@ -486,7 +550,9 @@ function channelsEmptyMessage(state: LiveTvState, source: SourceSummary | undefi
   if (state.channelsStatus === "error") return state.channelsError ?? "Vela could not load cached channels.";
   if (state.channelsStatus === "loading" && state.channels.length === 0) return "Loading channels…";
   if (state.channels.length > 0) {
-    return state.visibleChannels.length === 0 ? "No channels in this category." : null;
+    if (state.visibleChannels.length > 0) return null;
+    const query = state.searchQuery.trim();
+    return query === "" ? "No channels in this category." : `No channels here match “${query}”.`;
   }
   if (!source) return null;
   switch (source.syncState.status) {

@@ -15,6 +15,7 @@ import {
   buildCategories,
   filterChannels,
   hasCategory,
+  searchChannels,
   toChannelViewModel,
   type Category,
   type ChannelViewModel,
@@ -30,6 +31,8 @@ export interface LiveTvState {
   channels: ChannelViewModel[];
   categories: Category[];
   selectedCategory: string;
+  searchQuery: string;
+  /** Channels of the selected category that match the search. */
   visibleChannels: ChannelViewModel[];
   selectedChannelId: string | null;
 }
@@ -46,6 +49,7 @@ const INITIAL_STATE: LiveTvState = {
   channels: [],
   categories: [],
   selectedCategory: ALL_CHANNELS_KEY,
+  searchQuery: "",
   visibleChannels: [],
   selectedChannelId: null,
 };
@@ -136,8 +140,28 @@ export class LiveTvController {
     if (categoryKey === this.state.selectedCategory) return;
     this.update({
       selectedCategory: categoryKey,
-      visibleChannels: filterChannels(this.state.channels, categoryKey),
+      visibleChannels: this.findVisible(this.state.channels, categoryKey, this.state.searchQuery),
     });
+  }
+
+  /** Filters the selected category by name. The query is kept when the category or
+   * the source changes. */
+  search(query: string): void {
+    if (query === this.state.searchQuery) return;
+    this.update({
+      searchQuery: query,
+      visibleChannels: this.findVisible(this.state.channels, this.state.selectedCategory, query),
+    });
+  }
+
+  /** Whether the search only finds channels outside the selected category. */
+  hasMatchesElsewhere(): boolean {
+    const { channels, searchQuery, selectedCategory, visibleChannels } = this.state;
+    return (
+      visibleChannels.length === 0 &&
+      selectedCategory !== ALL_CHANNELS_KEY &&
+      searchChannels(channels, searchQuery).length > 0
+    );
   }
 
   /** Selects a channel. Selection is UI state only: nothing is played or probed. */
@@ -219,9 +243,13 @@ export class LiveTvController {
       channels,
       categories,
       selectedCategory,
-      visibleChannels: filterChannels(channels, selectedCategory),
+      visibleChannels: this.findVisible(channels, selectedCategory, this.state.searchQuery),
       selectedChannelId,
     });
+  }
+
+  private findVisible(channels: ChannelViewModel[], categoryKey: string, query: string): ChannelViewModel[] {
+    return searchChannels(filterChannels(channels, categoryKey), query);
   }
 
   private update(patch: Partial<LiveTvState>): void {

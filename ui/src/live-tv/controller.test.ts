@@ -472,3 +472,63 @@ test("large playlist: 24,000 channels load and filter", async () => {
   controller.selectChannel("c23999");
   assert.strictEqual(controller.selectedChannel()?.name, "Channel 23999");
 });
+
+function visibleNames(controller: LiveTvController): string[] {
+  return controller.getState().visibleChannels.map((entry) => entry.name);
+}
+
+test("search narrows the selected category and clearing it restores the list", async () => {
+  const api = new FakeApi();
+  api.sources = [source("a", "Home")];
+  api.channels.set("a", NEWS_AND_SPORTS);
+  const controller = await ready(api);
+
+  controller.search("n");
+  assert.deepStrictEqual(visibleNames(controller), ["BBC One", "CNN", "Unknown"]);
+  controller.selectCategory("News");
+  assert.deepStrictEqual(visibleNames(controller), ["BBC One", "CNN"]);
+  controller.search("cnn");
+  assert.deepStrictEqual(visibleNames(controller), ["CNN"]);
+  controller.search("");
+  assert.deepStrictEqual(visibleNames(controller), ["BBC One", "CNN"]);
+  assert.deepStrictEqual(api.calls, ["listSources", "listChannels:a"]);
+});
+
+test("search knows when the only matches are in other categories", async () => {
+  const api = new FakeApi();
+  api.sources = [source("a", "Home")];
+  api.channels.set("a", NEWS_AND_SPORTS);
+  const controller = await ready(api);
+
+  controller.selectCategory("News");
+  controller.search("sky");
+  assert.deepStrictEqual(visibleNames(controller), []);
+  assert.strictEqual(controller.hasMatchesElsewhere(), true);
+
+  controller.selectCategory(ALL_CHANNELS_KEY);
+  assert.deepStrictEqual(visibleNames(controller), ["Sky Sports"]);
+  assert.strictEqual(controller.hasMatchesElsewhere(), false);
+
+  controller.search("nothing");
+  assert.strictEqual(controller.hasMatchesElsewhere(), false);
+});
+
+test("the search survives a sync and a source change", async () => {
+  const api = new FakeApi();
+  api.sources = [source("a", "Home"), source("b", "Backup")];
+  api.channels.set("a", NEWS_AND_SPORTS);
+  api.channels.set("b", [channel("b", "z1", "Zeta", "Kids"), channel("b", "z2", "CNN Kids", "Kids")]);
+  const controller = await ready(api);
+  controller.search("cnn");
+
+  api.channels.set("a", [...NEWS_AND_SPORTS, channel("a", "c5", "CNN International", "News")]);
+  api.emit?.({
+    source_id: "a",
+    state: { status: "success", channel_count: 5, last_sync_at: "2026-09-05T12:05:00Z" },
+  });
+  await settle();
+  assert.deepStrictEqual(visibleNames(controller), ["CNN", "CNN International"]);
+
+  await controller.selectSource("b");
+  assert.deepStrictEqual(visibleNames(controller), ["CNN Kids"]);
+});

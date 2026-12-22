@@ -4,7 +4,7 @@ A cross-platform IPTV player built with Tauri 2, Rust, and TypeScript.
 
 ## Status
 
-Vela manages M3U/M3U8 and Xtream Codes Live TV sources, keeps their channels in a local cache and lets you browse them. Live TV playback through libmpv is in progress and works on macOS only: double-click a channel or press Enter to play it, F for fullscreen, M to mute and Escape to leave fullscreen. EPG, movies, series, favorites, and watch progress are planned, not implemented.
+Vela manages M3U/M3U8 and Xtream Codes Live TV sources, keeps their channels in a local cache and lets you browse them. Live TV playback through libmpv is in progress and works on macOS only: double-click a channel or press Enter to play it, Command+F to search channels by name, F for fullscreen, M to mute and Escape to leave fullscreen. EPG, movies, series, favorites, and watch progress are planned, not implemented.
 
 ## Prerequisites
 
