@@ -5,6 +5,8 @@ mod logging;
 pub mod playback;
 
 use std::sync::Arc;
+#[cfg(target_os = "macos")]
+use std::sync::Weak;
 
 use tauri::{Emitter, Manager};
 use time::OffsetDateTime;
@@ -13,7 +15,7 @@ use commands::iptv::{AppState, SYNC_STATE_CHANGED_EVENT};
 use commands::playback::{SharedPlayback, PLAYBACK_STATE_CHANGED_EVENT};
 use db::Database;
 use iptv::sync::SourceSyncService;
-use playback::{PlaybackEngine, PlaybackService, PlaybackSession};
+use playback::{PlaybackService, PlaybackSession};
 
 const DATABASE_FILE: &str = "vela.sqlite";
 
@@ -71,35 +73,36 @@ pub fn run() {
 
 fn create_playback(app: &tauri::App) -> tauri::Result<SharedPlayback> {
     let handle = app.handle().clone();
-    let session = Arc::new(PlaybackSession::new(move |state| {
+    #[cfg(target_os = "macos")]
+    let display = playback::display::DisplayWake::default();
+    let session = PlaybackSession::new(move |state| {
+        #[cfg(target_os = "macos")]
+        display.set_active(state.is_active());
         if let Err(error) = handle.emit(PLAYBACK_STATE_CHANGED_EVENT, state) {
             log::warn!("Cannot emit playback state event: {error}");
         }
-    }));
-    let engine = create_engine(app, &session)?;
-    Ok(Arc::new(PlaybackService::new(engine, session)))
-}
+    });
 
-#[cfg(target_os = "macos")]
-fn create_engine(
-    app: &tauri::App,
-    session: &Arc<PlaybackSession>,
-) -> tauri::Result<Box<dyn PlaybackEngine>> {
-    let window = app
-        .get_webview_window("main")
-        .ok_or(tauri::Error::WindowNotFound)?;
-    let session = Arc::clone(session);
-    Ok(Box::new(playback::mpv::MpvEngine::new(
-        window,
-        app.path().app_cache_dir()?,
-        move |request, event| session.apply(request, event),
+    #[cfg(target_os = "macos")]
+    {
+        let window = app
+            .get_webview_window("main")
+            .ok_or(tauri::Error::WindowNotFound)?;
+        let cache_dir = app.path().app_cache_dir()?;
+        // The engine reports to the service that owns it.
+        Ok(Arc::new_cyclic(|service: &Weak<PlaybackService>| {
+            let service = service.clone();
+            let engine = playback::mpv::MpvEngine::new(window, cache_dir, move |request, event| {
+                if let Some(service) = service.upgrade() {
+                    service.handle_event(request, event);
+                }
+            });
+            PlaybackService::new(Box::new(engine), session)
+        }))
+    }
+    #[cfg(not(target_os = "macos"))]
+    Ok(Arc::new(PlaybackService::new(
+        Box::new(playback::UnsupportedEngine),
+        session,
     )))
-}
-
-#[cfg(not(target_os = "macos"))]
-fn create_engine(
-    _app: &tauri::App,
-    _session: &Arc<PlaybackSession>,
-) -> tauri::Result<Box<dyn PlaybackEngine>> {
-    Ok(Box::new(playback::UnsupportedEngine))
 }

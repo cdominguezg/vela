@@ -115,6 +115,17 @@ test("playing the active channel again does nothing, but a failed one is retried
   assert.deepStrictEqual(api.calls, ["play:one", "done:one", "play:one", "done:one"]);
 });
 
+test("an interrupted channel stays active while the backend recovers it", async () => {
+  const { api, controller } = await setup();
+
+  await controller.play(ONE);
+  api.emit({ status: "playing", channel_id: "one" });
+  api.emit({ status: "reconnecting", channel_id: "one" });
+
+  assert.deepStrictEqual(controller.getState(), { status: "reconnecting", channel: ONE });
+  assert.strictEqual(controller.isActive("one"), true);
+});
+
 test("events of a replaced channel are ignored", async () => {
   const { api, controller } = await setup();
 

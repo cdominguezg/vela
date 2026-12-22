@@ -95,6 +95,8 @@ impl MpvEngine {
             // presentation time.
             options.set_property("video-timing-offset", 0_i64)?;
             options.set_property("volume", *lock(&self.volume))?;
+            // A silent server counts as an interruption. The default is a minute.
+            options.set_property("network-timeout", 15_i64)?;
             options.set_property("tls-verify", true)?;
             if let Some(ca_file) = ca_file.as_ref().and_then(|path| path.to_str()) {
                 options.set_property("tls-ca-file", ca_file)?;
