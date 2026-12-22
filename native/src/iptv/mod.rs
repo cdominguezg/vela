@@ -15,6 +15,7 @@ pub use channel_repository::ChannelRepository;
 pub use error::{IptvError, IptvErrorKind};
 pub use model::{
     Channel, ChannelId, ChannelIdAllocator, Source, SourceConfig, SourceId, SourceType,
+    UNTITLED_CHANNEL_NAME,
 };
 pub use provider::IptvSource;
 pub use source_repository::SourceRepository;

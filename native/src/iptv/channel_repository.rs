@@ -1,11 +1,14 @@
 use std::collections::HashSet;
 
-use rusqlite::{params, Connection, Row};
+use rusqlite::{params, Connection, OptionalExtension, Row};
 
 use crate::db::{now, to_unix_timestamp, Database};
 
 use super::source_repository::Store;
 use super::{Channel, ChannelId, IptvError, SourceId};
+
+/// Columns read by `map_channel`, in a form usable in `SELECT` lists.
+const CHANNEL_COLUMNS: &str = "id, source_id, external_id, name, logo_url, group_name, stream_url";
 
 pub struct ChannelRepository<'a> {
     store: Store<'a>,
@@ -28,14 +31,28 @@ impl<'a> ChannelRepository<'a> {
     /// Returns the channels of a source in playlist order.
     pub fn list_channels_by_source(&self, source_id: &SourceId) -> Result<Vec<Channel>, IptvError> {
         self.store.with(|connection| {
-            let mut statement = connection.prepare(
-                "SELECT id, source_id, external_id, name, logo_url, group_name, stream_url
-                 FROM channels WHERE source_id = ?1 ORDER BY position",
-            )?;
+            let mut statement = connection.prepare(&format!(
+                "SELECT {CHANNEL_COLUMNS} FROM channels WHERE source_id = ?1 ORDER BY position"
+            ))?;
             let channels = statement
                 .query_map([source_id.as_str()], map_channel)?
                 .collect::<rusqlite::Result<Vec<_>>>()?;
             Ok(channels)
+        })
+    }
+
+    /// Returns one cached channel, including its stream URL. Never expose the
+    /// result to the frontend as is: the URL may embed provider credentials.
+    pub fn get_channel(&self, channel_id: &ChannelId) -> Result<Option<Channel>, IptvError> {
+        self.store.with(|connection| {
+            let channel = connection
+                .query_row(
+                    &format!("SELECT {CHANNEL_COLUMNS} FROM channels WHERE id = ?1"),
+                    [channel_id.as_str()],
+                    map_channel,
+                )
+                .optional()?;
+            Ok(channel)
         })
     }
 
@@ -176,8 +193,6 @@ fn map_channel(row: &Row<'_>) -> rusqlite::Result<Channel> {
 
 #[cfg(test)]
 mod tests {
-    use rusqlite::OptionalExtension;
-
     use super::*;
     use crate::iptv::{SourceConfig, SourceRepository, SourceType};
 
@@ -407,6 +422,31 @@ mod tests {
         assert_eq!(kept_created_at, 1);
         assert!(kept_updated_at > 1);
         assert_eq!(timestamps_of(&database, &dropped.id), None);
+    }
+
+    #[test]
+    fn get_channel_returns_the_stored_channel_with_its_stream_url() {
+        let (database, source_id) = database_with_source();
+        let repository = ChannelRepository::new(&database);
+        let channels = vec![channel(&source_id, "A"), channel(&source_id, "B")];
+        repository
+            .replace_channels_for_source(&source_id, &channels)
+            .expect("replace");
+
+        let found = repository.get_channel(&channels[1].id).expect("get");
+
+        assert_eq!(found, Some(channels[1].clone()));
+    }
+
+    #[test]
+    fn get_channel_returns_none_for_unknown_ids() {
+        let (database, source_id) = database_with_source();
+
+        let found = ChannelRepository::new(&database)
+            .get_channel(&ChannelId::derive(&source_id, "missing", 0))
+            .expect("get");
+
+        assert_eq!(found, None);
     }
 
     #[test]

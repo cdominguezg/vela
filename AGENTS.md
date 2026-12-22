@@ -10,7 +10,7 @@ Keep the TypeScript frontend in ui/ focused on presentation and user interaction
 Keep the Rust application and Tauri configuration in native/.
 Organize future features by domain, such as playlists, playback, epg, and library. Extract shared Rust crates only when reuse or clear boundaries justify them.
 Apply Domain Driven Design as features emerge: domain rules must not depend on Tauri or infrastructure. Keep Tauri commands thin. Avoid speculative abstractions and empty layers.
-The current repository is a desktop scaffold; playback and provider support are not implemented yet.
+M3U and Xtream Codes Live TV sources, their synchronization and the Live TV browser exist. Playback uses libmpv and is in progress; EPG, movies and series are not implemented yet.
 
 ## Code style and structure
 
@@ -29,7 +29,7 @@ The current repository is a desktop scaffold; playback and provider support are 
 
 ## Development and validation
 
-- Install dependencies with npm ci.
+- Install dependencies with npm ci. On macOS, run npm run fetch:libmpv once to vendor the pinned libmpv; on Linux, install the libmpv development package.
 - Run the desktop app with npm run tauri dev; npm run dev starts only the frontend.
 - Run npm run build, npm run check, npm run test:rust, and npm run test:ui before handing off relevant changes.
 - Follow DESIGN_SYSTEM.md for every visual decision; add tokens only there.

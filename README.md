@@ -4,18 +4,20 @@ A cross-platform IPTV player built with Tauri 2, Rust, and TypeScript.
 
 ## Status
 
-This repository currently contains the desktop development scaffold and a welcome screen. Xtream Codes, M3U/M3U8 import, playback, EPG, movies, series, favorites, and watch progress are planned, not implemented.
+Vela manages M3U/M3U8 and Xtream Codes Live TV sources, keeps their channels in a local cache and lets you browse them. Live TV playback through libmpv is in progress and works on macOS only: double-click a channel or press Enter to play it, F for fullscreen, M to mute and Escape to leave fullscreen. EPG, movies, series, favorites, and watch progress are planned, not implemented.
 
 ## Prerequisites
 
 - Node.js 22.19.0 (`nvm use`) and npm 10 or newer.
 - Rust and Cargo through rustup. `rust-toolchain.toml` pins the toolchain and includes rustfmt and clippy.
 - Native dependencies from the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/): Xcode Command Line Tools on macOS, C++ Build Tools and WebView2 on Windows, or the documented WebKitGTK and build packages on Linux.
+- libmpv for playback. On macOS, `npm run fetch:libmpv` downloads a pinned, checksum-verified prebuilt libmpv ([media-kit/libmpv-darwin-build](https://github.com/media-kit/libmpv-darwin-build), LGPL-3.0-or-later) into `native/vendor/libmpv`; no system mpv is needed. On Linux, install your distribution's libmpv development package (`libmpv-dev` on Debian and Ubuntu). Windows builds need a libmpv that is not provided yet, so they currently fail to link.
 
 ## Development
 
 ```sh
 npm ci
+npm run fetch:libmpv # macOS only, once per libmpv version
 npm run tauri dev
 ```
 
@@ -27,18 +29,19 @@ npm run tauri dev
 npm run build
 npm run check
 npm run test:rust
+npm run test:ui
 npm run tauri build
 ```
 
-The build command checks TypeScript and bundles the frontend. The check command checks TypeScript, Rust formatting, and clippy warnings. Rust tests use Cargo; there are no application tests yet. Future TypeScript tests should use the Node.js test runner.
+The build command checks TypeScript and bundles the frontend. The check command checks TypeScript, Rust formatting, and clippy warnings. Rust tests use Cargo and TypeScript tests use the Node.js test runner.
 
-Tauri packages the application for the host platform. Windows and Linux builds need validation on their respective platforms. Mobile project generation, signing, installers, and distribution are separate setup steps.
+Tauri packages the application for the host platform. On macOS the bundle carries libmpv in `Contents/Frameworks` and its license notices in `Contents/Resources/licenses/libmpv`. Debug builds and tests load libmpv from `native/vendor/libmpv`; an unbundled release binary and `cargo test --release` cannot find it, and `npm run tauri build -- --debug` would embed that local path, so only distribute release bundles. The license notices describe the macOS libraries but are currently copied into every platform's bundle. Windows and Linux builds need validation on their respective platforms. Mobile project generation, signing, installers, and distribution are separate setup steps.
 
 ## Continuous integration
 
 GitHub Actions runs `.github/workflows/ci.yml` only on pushes, for changes anywhere in the repository.
-The workflow installs the pinned Node.js and Rust versions, checks TypeScript, Rust formatting and Clippy, runs Rust tests, and builds the frontend and native application in release mode on Linux, macOS, and Windows. There are no application tests yet; the Rust test command currently discovers zero tests.
-This workflow validates builds without creating installers or publishing releases.
+The workflow installs the pinned Node.js and Rust versions, checks TypeScript, Rust formatting and Clippy, builds the frontend, and runs the frontend and Rust tests on Ubuntu.
+It does not build macOS or Windows applications, create installers or publish releases.
 
 ## Structure
 
@@ -50,4 +53,4 @@ This workflow validates builds without creating installers or publishing release
 - `AGENTS.md`: coding and collaboration instructions.
 - `CLAUDE.md`: relative symbolic link to `AGENTS.md`.
 
-The scaffold uses the [official vanilla TypeScript template](https://v2.tauri.app/start/create-project/) without a UI framework. Bundle icons are temporary template assets. The playback engine and codec support still need evaluation across platforms before implementing streaming.
+The frontend started from the [official vanilla TypeScript template](https://v2.tauri.app/start/create-project/) without a UI framework. Bundle icons are temporary template assets.

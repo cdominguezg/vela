@@ -76,6 +76,8 @@ export function describeErrorKind(kind: ErrorKind): string {
       return "Vela could not save this source.";
     case ERROR_KINDS.sourceNotFound:
       return "This source no longer exists.";
+    case ERROR_KINDS.channelNotFound:
+      return "This channel is no longer available. Refresh the source and try again.";
     case ERROR_KINDS.alreadyRefreshing:
       return "This source is already updating.";
     default:

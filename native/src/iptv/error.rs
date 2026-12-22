@@ -17,6 +17,8 @@ pub enum IptvError {
     Database(#[from] rusqlite::Error),
     #[error("source not found")]
     SourceNotFound,
+    #[error("channel not found")]
+    ChannelNotFound,
     #[error("source is already refreshing")]
     AlreadyRefreshing,
     #[error("unknown error: {0}")]
@@ -33,6 +35,7 @@ pub enum IptvErrorKind {
     Parsing,
     Database,
     SourceNotFound,
+    ChannelNotFound,
     AlreadyRefreshing,
     Unknown,
 }
@@ -46,6 +49,7 @@ impl IptvError {
             Self::Parsing(_) => IptvErrorKind::Parsing,
             Self::Database(_) => IptvErrorKind::Database,
             Self::SourceNotFound => IptvErrorKind::SourceNotFound,
+            Self::ChannelNotFound => IptvErrorKind::ChannelNotFound,
             Self::AlreadyRefreshing => IptvErrorKind::AlreadyRefreshing,
             Self::Unknown(_) => IptvErrorKind::Unknown,
         }

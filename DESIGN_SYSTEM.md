@@ -95,8 +95,13 @@ Use only these base colors unless this document is explicitly changed.
   --color-success: #34c759;
   --color-warning: #ff9f0a;
   --color-error: #ff453a;
+
+  --color-video-background: #000000;
+  --color-text-on-video: rgba(255, 255, 255, 0.86);
 }
 ```
+
+The video colors are only for the player area: the letterbox around the picture and messages shown in its place.
 
 Do not introduce decorative gradients by default.
 
