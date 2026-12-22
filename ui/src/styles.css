@@ -531,6 +531,21 @@ input {
   color: var(--color-text-secondary);
 }
 
+.live-tv__toolbar-actions > .status {
+  flex: none;
+  white-space: nowrap;
+}
+
+.channel-search {
+  flex: 0 1 240px;
+  min-width: 120px;
+  color: var(--color-text-primary);
+}
+
+.channel-search[hidden] {
+  display: none;
+}
+
 .source-select {
   max-width: 240px;
   min-height: 36px;
@@ -768,6 +783,15 @@ input {
   flex: 1;
   flex-direction: column;
   min-height: 0;
+}
+
+.channel-list__message > .button {
+  display: block;
+  margin-top: var(--space-4);
+}
+
+.channel-list__message > .button[hidden] {
+  display: none;
 }
 
 .channel-list__message {

@@ -8,6 +8,8 @@ export interface ChannelViewModel {
   name: string;
   logoUrl: string | null;
   groupName: string | null;
+  /** Name as compared by searches. Computed once: lists reach tens of thousands. */
+  searchName: string;
 }
 
 export interface Category {
@@ -30,6 +32,7 @@ export function toChannelViewModel(dto: ChannelSummaryDto): ChannelViewModel {
     name: dto.name,
     logoUrl: dto.logo_url !== null && isHttpUrl(dto.logo_url) ? dto.logo_url : null,
     groupName: normalizeGroup(dto.group_name),
+    searchName: normalizeForSearch(dto.name),
   };
 }
 
@@ -66,6 +69,17 @@ export function filterChannels(
   if (categoryKey === ALL_CHANNELS_KEY) return [...channels];
   if (categoryKey === OTHER_KEY) return channels.filter((channel) => channel.groupName === null);
   return channels.filter((channel) => channel.groupName === categoryKey);
+}
+
+/** Channels whose name contains every word of the query, in any order. Case and
+ * accents are ignored. A blank query matches everything. */
+export function searchChannels(channels: readonly ChannelViewModel[], query: string): ChannelViewModel[] {
+  const words = normalizeForSearch(query).split(/\s+/).filter((word) => word !== "");
+  return channels.filter((channel) => words.every((word) => channel.searchName.includes(word)));
+}
+
+function normalizeForSearch(text: string): string {
+  return text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 }
 
 export function hasCategory(categories: readonly Category[], key: string): boolean {

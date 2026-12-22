@@ -7,6 +7,7 @@ import {
   OTHER_KEY,
   buildCategories,
   filterChannels,
+  searchChannels,
   toChannelViewModel,
 } from "./model.ts";
 
@@ -81,6 +82,7 @@ test("view model keeps only browsing fields", () => {
     name: "BBC One",
     logoUrl: "http://cdn.example/bbc.png",
     groupName: "News",
+    searchName: "bbc one",
   });
   assert.strictEqual("streamUrl" in channel, false);
 });
@@ -95,4 +97,26 @@ test("only http and https logos are kept", () => {
   assert.strictEqual(logo("javascript:alert(1)"), null);
   assert.strictEqual(logo("not a url"), null);
   assert.strictEqual(logo(null), null);
+});
+
+function search(names: string[], query: string): string[] {
+  const channels = names.map((name, index) => toChannelViewModel(dto(String(index), name, null)));
+  return searchChannels(channels, query).map((channel) => channel.name);
+}
+
+test("search ignores case and accents on both sides", () => {
+  const names = ["À Punt", "TELEMADRID", "Antena 3 Málaga"];
+
+  assert.deepStrictEqual(search(names, "a punt"), ["À Punt"]);
+  assert.deepStrictEqual(search(names, "télé"), ["TELEMADRID"]);
+  assert.deepStrictEqual(search(names, "malaga"), ["Antena 3 Málaga"]);
+});
+
+test("search matches every word in any order and keeps the list order", () => {
+  const names = ["Sky Sports HD", "Sky News HD", "BT Sports"];
+
+  assert.deepStrictEqual(search(names, "hd sky"), ["Sky Sports HD", "Sky News HD"]);
+  assert.deepStrictEqual(search(names, " sports  sky "), ["Sky Sports HD"]);
+  assert.deepStrictEqual(search(names, "   "), names);
+  assert.deepStrictEqual(search(names, "(.*"), []);
 });

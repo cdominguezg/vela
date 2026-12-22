@@ -105,6 +105,7 @@ export class PlayerPanel {
 
   private onKeyDown(event: KeyboardEvent): void {
     if (this.controller.getState().status === "idle" || event.metaKey || event.ctrlKey || event.altKey) return;
+    if (event.target instanceof HTMLInputElement && event.target.type === "search") return;
     this.showControls();
     const { isFullscreen } = this.controller.getControls();
     if (event.key === "Escape" && isFullscreen) void this.controller.setFullscreen(false);
