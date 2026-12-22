@@ -3,6 +3,8 @@
 // The controller owns all state; this module renders it and forwards intent.
 
 import { el, replaceChildren } from "../dom.ts";
+import type { PlaybackController } from "../playback/controller.ts";
+import { PlayerPanel } from "../playback/view.ts";
 import { describeSyncStatus, formatRelativeTime } from "../sources/format.ts";
 import type { SourceSummary } from "../sources/model.ts";
 import type { LiveTvController, LiveTvState } from "./controller.ts";
@@ -19,6 +21,7 @@ export interface LiveTvViewOptions {
 export function mountLiveTvScreen(
   root: HTMLElement,
   controller: LiveTvController,
+  playback: PlaybackController,
   options: LiveTvViewOptions,
 ): void {
   const toolbar = new Toolbar(controller);
@@ -34,14 +37,16 @@ export function mountLiveTvScreen(
   );
 
   const categories = new CategoryList(controller);
-  const channels = new ChannelList(controller);
-  const details = new ChannelDetails();
+  const player = new PlayerPanel(playback);
+  const channels = new ChannelList(controller, playback);
+  const details = new ChannelDetails(playback);
 
   const render = (state: LiveTvState) => {
     toolbar.render(state);
-    renderBody(body, state, controller, options, categories, channels, details);
+    renderBody(body, state, controller, options, categories, player, channels, details);
   };
   controller.subscribe(render);
+  playback.subscribe(() => render(controller.getState()));
   render(controller.getState());
 }
 
@@ -108,6 +113,7 @@ function renderBody(
   controller: LiveTvController,
   options: LiveTvViewOptions,
   categories: CategoryList,
+  player: PlayerPanel,
   channels: ChannelList,
   details: ChannelDetails,
 ): void {
@@ -143,7 +149,13 @@ function renderBody(
   }
 
   if (body.firstElementChild !== categories.element) {
-    replaceChildren(body, [categories.element, el("div", { class: "channel-pane" }, [channels.element, details.element])]);
+    replaceChildren(body, [
+      categories.element,
+      el("div", { class: "live-tv__main" }, [
+        player.element,
+        el("div", { class: "channel-pane" }, [channels.element, details.element]),
+      ]),
+    ]);
   }
   categories.render(state);
   channels.render(state);
@@ -249,6 +261,7 @@ class CategoryList {
 class ChannelList {
   readonly element: HTMLElement;
   private readonly controller: LiveTvController;
+  private readonly playback: PlaybackController;
   private readonly viewport: HTMLElement;
   private readonly spacer: HTMLElement;
   private readonly rows: HTMLElement;
@@ -263,8 +276,9 @@ class ChannelList {
   private context = "";
   private windowSignature = "";
 
-  constructor(controller: LiveTvController) {
+  constructor(controller: LiveTvController, playback: PlaybackController) {
     this.controller = controller;
+    this.playback = playback;
     this.rows = el("div", { class: "channel-list__rows" });
     this.spacer = el("div", { class: "channel-list__spacer" }, [this.rows]);
     this.message = el("div", { class: "channel-list__message" });
@@ -409,6 +423,7 @@ class ChannelList {
       this.focusIndex = Number(row.dataset.index ?? "0");
       this.controller.selectChannel(channel.id);
     });
+    row.addEventListener("dblclick", () => void this.playback.play(channel));
     return row;
   }
 
@@ -437,7 +452,10 @@ class ChannelList {
       case "Enter":
       case " ": {
         const channel = this.channels[this.focusIndex];
-        if (channel) this.controller.selectChannel(channel.id);
+        if (channel) {
+          this.controller.selectChannel(channel.id);
+          if (event.key === "Enter") void this.playback.play(channel);
+        }
         event.preventDefault();
         return;
       }
@@ -505,13 +523,15 @@ function channelLogo(channel: ChannelViewModel, failed: Set<string>): HTMLElemen
   return wrapper;
 }
 
-/** Compact strip with the selected channel. No player, no controls. */
+/** Compact strip with the selected channel and its Play action. */
 class ChannelDetails {
   readonly element: HTMLElement;
 
   private readonly summary: HTMLElement;
+  private readonly playback: PlaybackController;
 
-  constructor() {
+  constructor(playback: PlaybackController) {
+    this.playback = playback;
     this.summary = el("div", { class: "channel-details__summary", "aria-live": "polite" });
     this.element = el("footer", { class: "channel-details" }, [this.summary]);
   }
@@ -536,9 +556,14 @@ class ChannelDetails {
         el("span", { class: "channel-details__meta" }, [channel.groupName ?? "Uncategorized"]),
       ]),
     ]);
-    replaceChildren(this.element, [
-      this.summary,
-      el("span", { class: "channel-details__hint" }, ["Playback will be available in a later version."]),
+    if (this.playback.isActive(channel.id)) {
+      replaceChildren(this.element, [this.summary]);
+      return;
+    }
+    const play = el("button", { type: "button", class: "button button--primary", "aria-label": `Play ${channel.name}` }, [
+      "Play",
     ]);
+    play.addEventListener("click", () => void this.playback.play(channel));
+    replaceChildren(this.element, [this.summary, play]);
   }
 }

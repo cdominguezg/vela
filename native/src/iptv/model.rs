@@ -178,8 +178,13 @@ impl fmt::Debug for Source {
     }
 }
 
+/// Name of a channel its provider left unnamed. Providers use it instead of any
+/// fallback built from the stream URL, which may embed credentials and is shown
+/// in the channel list.
+pub const UNTITLED_CHANNEL_NAME: &str = "Untitled channel";
+
 /// Provider-independent live channel. Both M3U and Xtream normalize into this model.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct Channel {
     pub id: ChannelId,
     pub source_id: SourceId,
@@ -189,6 +194,24 @@ pub struct Channel {
     pub logo_url: Option<String>,
     pub group_name: Option<String>,
     pub stream_url: String,
+}
+
+/// The stream URL is redacted: Xtream URLs and many M3U URLs embed the account
+/// credentials, and debug output ends up in logs and error messages. Add new
+/// `Channel` fields here too, unless they may hold secrets.
+impl fmt::Debug for Channel {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("Channel")
+            .field("id", &self.id)
+            .field("source_id", &self.source_id)
+            .field("external_id", &self.external_id)
+            .field("name", &self.name)
+            .field("logo_url", &self.logo_url)
+            .field("group_name", &self.group_name)
+            .field("stream_url", &"[redacted]")
+            .finish()
+    }
 }
 
 #[cfg(test)]
@@ -241,5 +264,25 @@ mod tests {
             keys.map(|key| first.allocate(key)),
             keys.map(|key| second.allocate(key))
         );
+    }
+
+    #[test]
+    fn channel_debug_redacts_the_stream_url() {
+        let channel = Channel {
+            id: ChannelId::derive(&source("source-1"), "live:123", 0),
+            source_id: source("source-1"),
+            external_id: Some("123".to_string()),
+            name: "BBC One".to_string(),
+            logo_url: None,
+            group_name: None,
+            stream_url: "http://host.example/live/alice/s3cret/123.ts".to_string(),
+        };
+
+        let debug = format!("{channel:?}");
+
+        assert!(debug.contains("BBC One"));
+        assert!(debug.contains("[redacted]"));
+        assert!(!debug.contains("alice"));
+        assert!(!debug.contains("s3cret"));
     }
 }

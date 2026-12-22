@@ -46,7 +46,8 @@ input {
   top: 0;
   height: 100vh;
   padding: var(--space-6) var(--space-3);
-  background: var(--color-glass);
+  /* On its own background color: the page's may be off (see .has-video). */
+  background: linear-gradient(var(--color-glass), var(--color-glass)) var(--color-background);
   backdrop-filter: var(--glass-blur);
   -webkit-backdrop-filter: var(--glass-blur);
   border-right: 1px solid var(--color-border);
@@ -627,6 +628,139 @@ input {
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-sm);
   overflow: hidden;
+}
+
+.live-tv__main {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-height: 0;
+  min-width: 0;
+}
+
+.live-tv__main > .channel-pane {
+  flex: 1;
+}
+
+.player {
+  position: relative;
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-3);
+  width: 100%;
+  max-height: 45vh;
+  aspect-ratio: 16 / 9;
+  border-radius: var(--radius-lg);
+  background: var(--color-video-background);
+}
+
+.player[hidden],
+.player [hidden] {
+  display: none;
+}
+
+/* The native video is behind the page, so nothing may paint over the player box.
+ * The page background moves to a shadow around the box, which also rounds the
+ * corners of the video. */
+.has-video,
+.has-video body,
+.has-video .player {
+  background: transparent;
+}
+
+.has-video .player::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  box-shadow: 0 0 0 200vmax var(--color-background);
+  pointer-events: none;
+}
+
+.player__message {
+  margin: 0;
+  padding: 0 var(--space-6);
+  font-size: var(--text-sm);
+  text-align: center;
+  color: var(--color-text-on-video);
+}
+
+.player__controls {
+  position: absolute;
+  inset: auto var(--space-3) var(--space-3);
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-4);
+  background: var(--color-glass-elevated);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-floating);
+  transition: opacity var(--motion-standard) var(--motion-easing);
+}
+
+.player--controls-hidden {
+  cursor: none;
+}
+
+.player--controls-hidden .player__controls {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.player__title {
+  font-size: var(--text-sm);
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.player__status {
+  flex: 1;
+  font-size: var(--text-xs);
+  color: var(--color-text-secondary);
+  white-space: nowrap;
+}
+
+.player__icon-button {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  padding: 0 var(--space-2);
+}
+
+.player__volume {
+  flex: none;
+  width: 96px;
+  accent-color: var(--color-accent);
+}
+
+/* Everything else is hidden, or it would show through the hole. */
+.is-player-fullscreen .app {
+  visibility: hidden;
+}
+
+.is-player-fullscreen .player {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  max-height: none;
+  aspect-ratio: auto;
+  border-radius: 0;
+  visibility: visible;
+}
+
+.is-player-fullscreen .player__controls {
+  right: auto;
+  left: 50%;
+  bottom: var(--space-8);
+  width: min(720px, calc(100% - 2 * var(--space-8)));
+  transform: translateX(-50%);
 }
 
 .channel-list__container {

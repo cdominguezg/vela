@@ -17,6 +17,7 @@ export const ERROR_KINDS = {
   parsing: "parsing",
   database: "database",
   sourceNotFound: "source_not_found",
+  channelNotFound: "channel_not_found",
   alreadyRefreshing: "already_refreshing",
   unknown: "unknown",
 } as const;

@@ -4,7 +4,9 @@ use std::collections::HashMap;
 
 use reqwest::Client;
 
-use super::{Channel, ChannelId, ChannelIdAllocator, IptvError, IptvSource, SourceId};
+use super::{
+    Channel, ChannelId, ChannelIdAllocator, IptvError, IptvSource, SourceId, UNTITLED_CHANNEL_NAME,
+};
 
 use api::{LiveCategory, LiveStream, XtreamClient};
 
@@ -79,6 +81,15 @@ fn category_names_by_id(categories: &[LiveCategory]) -> HashMap<&str, &str> {
         .collect()
 }
 
+fn channel_name(raw: &str) -> String {
+    let name = raw.trim();
+    if name.is_empty() {
+        UNTITLED_CHANNEL_NAME.to_string()
+    } else {
+        name.to_string()
+    }
+}
+
 /// Identity of a live stream: its `stream_id`, which survives renames, category
 /// moves, credential changes and server URL changes. The prefix keeps it apart
 /// from other Xtream id spaces (VOD, series) that reuse the same numbers.
@@ -104,7 +115,7 @@ fn map_live_stream(
         id,
         source_id: source_id.clone(),
         external_id: Some(stream.stream_id.clone()),
-        name: stream.name.clone(),
+        name: channel_name(&stream.name),
         logo_url: stream.stream_icon.clone(),
         group_name,
         stream_url,
@@ -161,6 +172,34 @@ mod tests {
                 )
             })
             .collect()
+    }
+
+    #[test]
+    fn blank_stream_names_become_untitled_channels() {
+        let source_id = SourceId::from("source-x".to_string());
+        let streams = parse_live_streams(
+            r#"[{"name": "  ", "stream_id": 1}, {"name": " BBC One ", "stream_id": 2}]"#,
+        )
+        .expect("valid streams");
+        let client = client();
+        let names = category_names_by_id(&[]);
+
+        let channels = streams
+            .iter()
+            .map(|stream| {
+                let url = client.live_stream_url(&stream.stream_id).expect("url");
+                map_live_stream(
+                    ChannelId::derive(&source_id, &stream.stream_id, 0),
+                    &source_id,
+                    stream,
+                    &names,
+                    url,
+                )
+            })
+            .collect::<Vec<_>>();
+
+        assert_eq!(channels[0].name, UNTITLED_CHANNEL_NAME);
+        assert_eq!(channels[1].name, "BBC One");
     }
 
     #[test]

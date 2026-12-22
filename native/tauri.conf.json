@@ -33,6 +33,31 @@
       "icons/128x128@2x.png",
       "icons/icon.icns",
       "icons/icon.ico"
-    ]
+    ],
+    "resources": {
+      "licenses/libmpv/*": "licenses/libmpv/"
+    },
+    "macOS": {
+      "frameworks": [
+        "vendor/libmpv/libass.dylib",
+        "vendor/libmpv/libavcodec.dylib",
+        "vendor/libmpv/libavfilter.dylib",
+        "vendor/libmpv/libavformat.dylib",
+        "vendor/libmpv/libavutil.dylib",
+        "vendor/libmpv/libdav1d.dylib",
+        "vendor/libmpv/libfreetype.dylib",
+        "vendor/libmpv/libfribidi.dylib",
+        "vendor/libmpv/libharfbuzz.dylib",
+        "vendor/libmpv/libmbedcrypto.dylib",
+        "vendor/libmpv/libmbedtls.dylib",
+        "vendor/libmpv/libmbedx509.dylib",
+        "vendor/libmpv/libmpv.dylib",
+        "vendor/libmpv/libpng16.dylib",
+        "vendor/libmpv/libswresample.dylib",
+        "vendor/libmpv/libswscale.dylib",
+        "vendor/libmpv/libuchardet.dylib",
+        "vendor/libmpv/libxml2.dylib"
+      ]
+    }
   }
 }

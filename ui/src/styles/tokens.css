@@ -24,6 +24,9 @@
   --color-warning: #ff9f0a;
   --color-error: #ff453a;
 
+  --color-video-background: #000000;
+  --color-text-on-video: rgba(255, 255, 255, 0.86);
+
   --color-hover: rgba(15, 23, 42, 0.035);
   --color-input-background: rgba(255, 255, 255, 0.78);
 

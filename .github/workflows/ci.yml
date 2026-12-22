@@ -30,7 +30,7 @@ jobs:
       - name: Install Linux dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install --no-install-recommends -y libwebkit2gtk-4.1-dev
+          sudo apt-get install --no-install-recommends -y libwebkit2gtk-4.1-dev libmpv-dev
 
       - name: Set up Node.js
         uses: actions/setup-node@v6

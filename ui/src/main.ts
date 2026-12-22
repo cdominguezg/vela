@@ -1,9 +1,11 @@
 import "./styles.css";
 
 import { createTauriIptvApi } from "./api/tauri-iptv.ts";
+import { createTauriPlaybackApi } from "./api/tauri-playback.ts";
 import { el, svgIcon } from "./dom.ts";
 import { LiveTvController } from "./live-tv/controller.ts";
 import { mountLiveTvScreen } from "./live-tv/view.ts";
+import { PlaybackController } from "./playback/controller.ts";
 import { SourcesController } from "./sources/controller.ts";
 import { mountSourcesScreen } from "./sources/view.ts";
 
@@ -24,21 +26,32 @@ interface Screen {
   element: HTMLElement;
   navItem: HTMLButtonElement;
   onShow?: () => void;
+  onHide?: () => void;
 }
 
 function mountApp(root: HTMLElement): void {
   const api = createTauriIptvApi();
   const sources = new SourcesController(api);
   const liveTv = new LiveTvController(api);
+  const playback = new PlaybackController(createTauriPlaybackApi());
 
   const screens: Screen[] = [
-    { id: SCREENS.liveTv, label: "Live TV", icon: LIVE_TV_ICON, ...screenShell(), onShow: () => void liveTv.load() },
+    {
+      id: SCREENS.liveTv,
+      label: "Live TV",
+      icon: LIVE_TV_ICON,
+      ...screenShell(),
+      onShow: () => void liveTv.load(),
+      // The player has no controls on other screens.
+      onHide: () => void playback.stop(),
+    },
     { id: SCREENS.sources, label: "Sources", icon: SOURCES_ICON, ...screenShell() },
   ];
 
   let activeScreen: ScreenId | null = null;
   const show = (id: ScreenId) => {
     if (id === activeScreen) return;
+    screens.find((screen) => screen.id === activeScreen)?.onHide?.();
     activeScreen = id;
     for (const screen of screens) {
       const isActive = screen.id === id;
@@ -66,7 +79,7 @@ function mountApp(root: HTMLElement): void {
     if (!screen) throw new Error(`Unknown screen ${id}`);
     return screen.element;
   };
-  mountLiveTvScreen(screenElement(SCREENS.liveTv), liveTv, {
+  mountLiveTvScreen(screenElement(SCREENS.liveTv), liveTv, playback, {
     onAddSource: () => {
       show(SCREENS.sources);
       sources.openAddDialog();
@@ -75,7 +88,7 @@ function mountApp(root: HTMLElement): void {
   mountSourcesScreen(screenElement(SCREENS.sources), sources);
 
   // Subscribe before loading so no startup sync event is missed.
-  void Promise.all([sources.listenToSyncEvents(), liveTv.listenToSyncEvents()]).then(() => {
+  void Promise.all([sources.listenToSyncEvents(), liveTv.listenToSyncEvents(), playback.listen()]).then(() => {
     void sources.load();
     show(SCREENS.liveTv);
   });

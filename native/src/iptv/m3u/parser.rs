@@ -1,6 +1,6 @@
 use std::collections::{HashMap, HashSet};
 
-use crate::iptv::{Channel, ChannelIdAllocator, IptvError, SourceId};
+use crate::iptv::{Channel, ChannelIdAllocator, IptvError, SourceId, UNTITLED_CHANNEL_NAME};
 
 const HEADER: &str = "#EXTM3U";
 const ENTRY_PREFIX: &str = "#EXTINF:";
@@ -117,7 +117,7 @@ impl EntryInfo {
         let group_name = self.take_attribute("group-title");
         let name = if self.name.is_empty() {
             self.take_attribute("tvg-name")
-                .unwrap_or_else(|| stream_url.to_string())
+                .unwrap_or_else(|| UNTITLED_CHANNEL_NAME.to_string())
         } else {
             self.name
         };
@@ -304,8 +304,8 @@ mod tests {
         ));
 
         assert_eq!(channels.len(), 3);
-        assert_eq!(channels[0].name, "http://example.com/garbage");
-        assert_eq!(channels[1].name, "http://example.com/broken");
+        assert_eq!(channels[0].name, UNTITLED_CHANNEL_NAME);
+        assert_eq!(channels[1].name, UNTITLED_CHANNEL_NAME);
         assert_eq!(channels[2].name, "Valid");
         assert_eq!(channels[2].stream_url, "http://example.com/valid");
     }
@@ -337,7 +337,7 @@ mod tests {
     }
 
     #[test]
-    fn falls_back_to_tvg_name_then_url_when_name_is_missing() {
+    fn falls_back_to_tvg_name_then_placeholder_when_name_is_missing() {
         let channels = parse(concat!(
             "#EXTM3U\n",
             "#EXTINF:-1 tvg-name=\"Named By Attribute\",\nhttp://example.com/attr\n",
@@ -345,7 +345,16 @@ mod tests {
         ));
 
         assert_eq!(channels[0].name, "Named By Attribute");
-        assert_eq!(channels[1].name, "http://example.com/nameless");
+        assert_eq!(channels[1].name, UNTITLED_CHANNEL_NAME);
+    }
+
+    #[test]
+    fn untitled_channel_name_never_exposes_the_stream_url() {
+        let channels =
+            parse("#EXTM3U\n#EXTINF:-1,\nhttp://host.example/live/alice/s3cret/123.ts\n");
+
+        assert_eq!(channels[0].name, UNTITLED_CHANNEL_NAME);
+        assert!(!channels[0].name.contains("s3cret"));
     }
 
     fn ids(channels: &[Channel]) -> Vec<&str> {
