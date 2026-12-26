@@ -7,6 +7,7 @@ import type { PlaybackController, PlaybackState } from "./controller.ts";
 const STATUS_LABELS = {
   loading: "Loading…",
   playing: "Live",
+  reconnecting: "Reconnecting…",
   failed: "Not available",
 } as const;
 
@@ -85,7 +86,7 @@ export class PlayerPanel {
       this.title.textContent = state.channel.name;
       this.title.title = state.channel.name;
       this.status.textContent = STATUS_LABELS[state.status];
-      this.message.textContent = state.status === "failed" ? state.message : "";
+      this.message.textContent = messageFor(state);
       this.retry.hidden = state.status !== "failed";
     }
     this.volume.value = String(isMuted ? 0 : volume);
@@ -141,6 +142,11 @@ export class PlayerPanel {
     document.documentElement.classList.toggle("has-video", isVisible);
     this.controller.setVideoBounds(isVisible ? { x, y, width, height } : null);
   }
+}
+
+function messageFor(state: PlaybackState): string {
+  if (state.status === "failed") return state.message;
+  return state.status === "reconnecting" ? "The connection was lost. Trying to recover the channel…" : "";
 }
 
 function iconButton(): HTMLButtonElement {

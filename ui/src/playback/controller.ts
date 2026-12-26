@@ -17,7 +17,7 @@ export interface PlayableChannel {
 
 export type PlaybackState =
   | { status: "idle" }
-  | { status: "loading" | "playing"; channel: PlayableChannel }
+  | { status: "loading" | "playing" | "reconnecting"; channel: PlayableChannel }
   | { status: "failed"; channel: PlayableChannel; message: string };
 
 /** Player settings, independent of what is playing. */
@@ -140,7 +140,7 @@ export class PlaybackController {
     else if (this.hasWindowEnteredFullscreen) this.updateControls({ isFullscreen: false });
   }
 
-  /** Whether the channel is loading or playing. A failed one can be retried. */
+  /** Whether the channel is loading, playing or being recovered. A failed one can be retried. */
   isActive(channelId: string): boolean {
     return this.state.status !== "failed" && this.activeChannelId() === channelId;
   }

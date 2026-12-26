@@ -15,6 +15,7 @@ export type PlaybackStateDto =
   | { status: "idle" }
   | { status: "loading"; channel_id: string }
   | { status: "playing"; channel_id: string }
+  | { status: "reconnecting"; channel_id: string }
   | { status: "failed"; channel_id: string; reason: PlaybackFailure };
 
 /** Area for the native video view, in CSS pixels from the top left of the page. */
