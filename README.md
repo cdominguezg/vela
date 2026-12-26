@@ -37,6 +37,12 @@ The build command checks TypeScript and bundles the frontend. The check command 
 
 Tauri packages the application for the host platform. On macOS the bundle carries libmpv in `Contents/Frameworks` and its license notices in `Contents/Resources/licenses/libmpv`. Debug builds and tests load libmpv from `native/vendor/libmpv`; an unbundled release binary and `cargo test --release` cannot find it, and `npm run tauri build -- --debug` would embed that local path, so only distribute release bundles. The license notices describe the macOS libraries but are currently copied into every platform's bundle. Windows and Linux builds need validation on their respective platforms. Mobile project generation, signing, installers, and distribution are separate setup steps.
 
+## Credentials
+
+Source addresses, usernames, passwords and channel stream URLs are encrypted in the local database. The key lives in the system's credential storage: the keychain on macOS and the Credential Manager on Windows. Linux is not supported yet, so sources cannot be saved there. If the key is deleted, the saved sources can no longer be read.
+
+Development builds are not signed with a stable identity, so macOS may ask for permission to use the key again after rebuilding the application.
+
 ## Continuous integration
 
 GitHub Actions runs `.github/workflows/ci.yml` only on pushes, for changes anywhere in the repository.

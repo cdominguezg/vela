@@ -16,6 +16,7 @@ export const ERROR_KINDS = {
   invalidSource: "invalid_source",
   parsing: "parsing",
   database: "database",
+  credentialStore: "credential_store",
   sourceNotFound: "source_not_found",
   channelNotFound: "channel_not_found",
   alreadyRefreshing: "already_refreshing",

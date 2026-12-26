@@ -3,7 +3,7 @@ CREATE TABLE sources (
     name TEXT NOT NULL,
     source_type TEXT NOT NULL CHECK (source_type IN ('m3u', 'xtream')),
     url TEXT NOT NULL,
-    -- TODO: move credentials to OS-native secure credential storage instead of SQLite.
+    -- url, username and password are stored encrypted (see db/vault.rs).
     username TEXT,
     password TEXT,
     created_at INTEGER NOT NULL,
