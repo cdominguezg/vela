@@ -1,0 +1,17 @@
+{
+  "$schema": "https://raw.githubusercontent.com/googleapis/release-please/main/schemas/config.json",
+  "packages": {
+    ".": {
+      "release-type": "node",
+      "package-name": "vela",
+      "initial-version": "0.1.0",
+      "bump-minor-pre-major": true,
+      "include-component-in-tag": false,
+      "extra-files": [
+        { "type": "json", "path": "native/tauri.conf.json", "jsonpath": "$.version" },
+        { "type": "toml", "path": "native/Cargo.toml", "jsonpath": "$.package.version" },
+        { "type": "toml", "path": "native/Cargo.lock", "jsonpath": "$.package[?(@.name.value == 'vela')].version" }
+      ]
+    }
+  }
+}
