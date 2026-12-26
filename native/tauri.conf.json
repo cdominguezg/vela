@@ -35,6 +35,7 @@
       "icons/icon.ico"
     ],
     "resources": {
+      "../LICENSE": "LICENSE",
       "licenses/libmpv/*": "licenses/libmpv/"
     },
     "macOS": {
