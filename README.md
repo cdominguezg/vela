@@ -6,6 +6,10 @@ A cross-platform IPTV player built with Tauri 2, Rust, and TypeScript.
 
 Vela manages M3U/M3U8 and Xtream Codes Live TV sources, keeps their channels in a local cache and lets you browse them. Live TV playback through libmpv is in progress and works on macOS only: double-click a channel or press Enter to play it, Command+F to search channels by name, F for fullscreen, M to mute and Escape to leave fullscreen. EPG, movies, series, favorites, and watch progress are planned, not implemented.
 
+## Disclaimer
+
+Vela is a media player. It does not provide, host, sell or link to any channels, playlists or subscriptions. You are responsible for having the right to access the content you add. Vela is not affiliated with Xtream Codes or any IPTV provider.
+
 ## Prerequisites
 
 - Node.js 22.19.0 (`nvm use`) and npm 10 or newer.
@@ -35,7 +39,7 @@ npm run tauri build
 
 The build command checks TypeScript and bundles the frontend. The check command checks TypeScript, Rust formatting, and clippy warnings. Rust tests use Cargo and TypeScript tests use the Node.js test runner.
 
-Tauri packages the application for the host platform. On macOS the bundle carries libmpv in `Contents/Frameworks` and its license notices in `Contents/Resources/licenses/libmpv`. Debug builds and tests load libmpv from `native/vendor/libmpv`; an unbundled release binary and `cargo test --release` cannot find it, and `npm run tauri build -- --debug` would embed that local path, so only distribute release bundles. The license notices describe the macOS libraries but are currently copied into every platform's bundle. Windows and Linux builds need validation on their respective platforms. Mobile project generation, signing, installers, and distribution are separate setup steps.
+Tauri packages the application for the host platform. On macOS the bundle carries libmpv in `Contents/Frameworks`, its license notices in `Contents/Resources/licenses/libmpv` and Vela's own license in `Contents/Resources`. Debug builds and tests load libmpv from `native/vendor/libmpv`; an unbundled release binary and `cargo test --release` cannot find it, and `npm run tauri build -- --debug` would embed that local path, so only distribute release bundles. The license notices describe the macOS libraries but are currently copied into every platform's bundle. Windows and Linux builds need validation on their respective platforms. Mobile project generation, signing, installers, and distribution are separate setup steps.
 
 ## Credentials
 
