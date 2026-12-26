@@ -13,8 +13,9 @@ use time::OffsetDateTime;
 
 use commands::iptv::{AppState, SYNC_STATE_CHANGED_EVENT};
 use commands::playback::{SharedPlayback, PLAYBACK_STATE_CHANGED_EVENT};
-use db::Database;
+use db::{Database, SystemKeyStore};
 use iptv::sync::SourceSyncService;
+use iptv::with_database;
 use playback::{PlaybackService, PlaybackSession};
 
 const DATABASE_FILE: &str = "vela.sqlite";
@@ -26,7 +27,10 @@ pub fn run() {
             logging::init(&app.path().app_log_dir()?);
             let data_dir = app.path().app_data_dir()?;
             std::fs::create_dir_all(&data_dir)?;
-            let database = Arc::new(Database::open(&data_dir.join(DATABASE_FILE))?);
+            let database = Arc::new(Database::open(
+                &data_dir.join(DATABASE_FILE),
+                SystemKeyStore::new(&app.config().identifier),
+            )?);
 
             let handle = app.handle().clone();
             let sync = Arc::new(SourceSyncService::new(
@@ -38,7 +42,7 @@ pub fn run() {
                 },
             )?);
             app.manage(AppState {
-                database,
+                database: Arc::clone(&database),
                 sync: Arc::clone(&sync),
             });
 
@@ -46,6 +50,11 @@ pub fn run() {
 
             // Cached data is available now; stale sources refresh in the background.
             tauri::async_runtime::spawn(async move {
+                // Not during setup: the system may ask for permission to use the key.
+                let protection = with_database(&database, Database::protect_stored_credentials);
+                if let Err(error) = protection.await {
+                    log::error!("Cannot protect stored credentials: {error}");
+                }
                 sync.refresh_stale_sources(OffsetDateTime::now_utc()).await;
             });
             Ok(())

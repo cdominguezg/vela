@@ -1,8 +1,8 @@
 use std::collections::HashSet;
 
-use rusqlite::{params, Connection, OptionalExtension, Row};
+use rusqlite::{params, OptionalExtension, Row};
 
-use crate::db::{now, to_unix_timestamp, Database};
+use crate::db::{now, to_unix_timestamp, Database, DbConnection};
 
 use super::source_repository::Store;
 use super::{Channel, ChannelId, IptvError, SourceId};
@@ -22,7 +22,7 @@ impl<'a> ChannelRepository<'a> {
     }
 
     /// Operates on a connection the caller already holds (see `Database::transaction`).
-    pub fn with_connection(connection: &'a Connection) -> Self {
+    pub fn with_connection(connection: &'a DbConnection) -> Self {
         Self {
             store: Store::Connection(connection),
         }
@@ -37,7 +37,10 @@ impl<'a> ChannelRepository<'a> {
             let channels = statement
                 .query_map([source_id.as_str()], map_channel)?
                 .collect::<rusqlite::Result<Vec<_>>>()?;
-            Ok(channels)
+            channels
+                .into_iter()
+                .map(|channel| reveal_stream_url(connection, channel))
+                .collect()
         })
     }
 
@@ -52,7 +55,9 @@ impl<'a> ChannelRepository<'a> {
                     map_channel,
                 )
                 .optional()?;
-            Ok(channel)
+            channel
+                .map(|channel| reveal_stream_url(connection, channel))
+                .transpose()
         })
     }
 
@@ -118,7 +123,7 @@ impl<'a> ChannelRepository<'a> {
                     channel.name,
                     channel.logo_url,
                     channel.group_name,
-                    channel.stream_url,
+                    connection.protect("stream_url", channel.id.as_str(), &channel.stream_url)?,
                     position as i64,
                     now,
                 ])?;
@@ -179,6 +184,15 @@ fn validated_ids<'c>(
     Ok(ids)
 }
 
+fn reveal_stream_url(connection: &DbConnection, channel: Channel) -> Result<Channel, IptvError> {
+    let stream_url = connection.reveal("stream_url", channel.id.as_str(), &channel.stream_url)?;
+    Ok(Channel {
+        stream_url,
+        ..channel
+    })
+}
+
+/// The stream URL is still protected in the result.
 fn map_channel(row: &Row<'_>) -> rusqlite::Result<Channel> {
     Ok(Channel {
         id: ChannelId::from(row.get::<_, String>("id")?),

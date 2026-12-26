@@ -145,9 +145,7 @@ impl fmt::Debug for SourceConfig {
 }
 
 /// A configured IPTV source (M3U playlist or Xtream Codes account).
-///
-/// TODO: credentials are persisted alongside the source for now. Move them to
-/// OS-native secure credential storage in a later task.
+/// The database only stores its URL, username and password encrypted.
 #[derive(Clone, PartialEq, Eq)]
 pub struct Source {
     pub id: SourceId,

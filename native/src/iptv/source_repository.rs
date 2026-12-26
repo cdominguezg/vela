@@ -1,7 +1,7 @@
-use rusqlite::{params, Connection, OptionalExtension, Row};
+use rusqlite::{params, OptionalExtension, Row};
 use time::OffsetDateTime;
 
-use crate::db::{from_unix_timestamp, now, to_unix_timestamp, Database};
+use crate::db::{from_unix_timestamp, now, to_unix_timestamp, Database, DbConnection};
 
 use super::{IptvError, Source, SourceConfig, SourceId, SourceType};
 
@@ -16,13 +16,13 @@ pub struct SourceRepository<'a> {
 /// caller already holds, typically inside `Database::transaction`.
 pub(super) enum Store<'a> {
     Database(&'a Database),
-    Connection(&'a Connection),
+    Connection(&'a DbConnection),
 }
 
 impl Store<'_> {
     pub(super) fn with<T>(
         &self,
-        work: impl FnOnce(&Connection) -> Result<T, IptvError>,
+        work: impl FnOnce(&DbConnection) -> Result<T, IptvError>,
     ) -> Result<T, IptvError> {
         match self {
             Self::Database(database) => work(&database.connection()),
@@ -39,7 +39,7 @@ impl<'a> SourceRepository<'a> {
     }
 
     /// Operates on a connection the caller already holds (see `Database::transaction`).
-    pub fn with_connection(connection: &'a Connection) -> Self {
+    pub fn with_connection(connection: &'a DbConnection) -> Self {
         Self {
             store: Store::Connection(connection),
         }
@@ -70,6 +70,7 @@ impl<'a> SourceRepository<'a> {
         };
 
         self.store.with(|connection| {
+            let stored = StoredCredentials::protect(connection, &source)?;
             connection.execute(
                 "INSERT INTO sources (id, name, source_type, url, username, password, created_at, updated_at, last_sync_at)
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, NULL)",
@@ -77,9 +78,9 @@ impl<'a> SourceRepository<'a> {
                     source.id.as_str(),
                     source.name,
                     source.source_type.as_str(),
-                    source.url,
-                    source.username,
-                    source.password,
+                    stored.url,
+                    stored.username,
+                    stored.password,
                     to_unix_timestamp(source.created_at),
                     to_unix_timestamp(source.updated_at),
                 ],
@@ -98,13 +99,15 @@ impl<'a> SourceRepository<'a> {
 
     pub fn get_source(&self, id: &SourceId) -> Result<Option<Source>, IptvError> {
         self.store.with(|connection| {
-            Ok(connection
+            connection
                 .query_row(
                     &format!("SELECT {SOURCE_COLUMNS} FROM sources WHERE id = ?1"),
                     [id.as_str()],
                     map_source,
                 )
-                .optional()?)
+                .optional()?
+                .map(|source| reveal_credentials(connection, source))
+                .transpose()
         })
     }
 
@@ -116,27 +119,41 @@ impl<'a> SourceRepository<'a> {
             let sources = statement
                 .query_map([], map_source)?
                 .collect::<rusqlite::Result<Vec<_>>>()?;
-            Ok(sources)
+            sources
+                .into_iter()
+                .map(|source| reveal_credentials(connection, source))
+                .collect()
         })
     }
 
     pub fn update_source(&self, id: &SourceId, config: SourceConfig) -> Result<Source, IptvError> {
         let existing = self.get_source(id)?.ok_or(IptvError::SourceNotFound)?;
-        let now = now();
+        let updated = Source {
+            id: existing.id,
+            name: config.name,
+            source_type: config.source_type,
+            url: config.url,
+            username: config.username,
+            password: config.password,
+            created_at: existing.created_at,
+            updated_at: now(),
+            last_sync_at: existing.last_sync_at,
+        };
 
         let updated_rows = self.store.with(|connection| {
+            let stored = StoredCredentials::protect(connection, &updated)?;
             Ok(connection.execute(
                 "UPDATE sources
                  SET name = ?2, source_type = ?3, url = ?4, username = ?5, password = ?6, updated_at = ?7
                  WHERE id = ?1",
                 params![
                     id.as_str(),
-                    config.name,
-                    config.source_type.as_str(),
-                    config.url,
-                    config.username,
-                    config.password,
-                    to_unix_timestamp(now),
+                    updated.name,
+                    updated.source_type.as_str(),
+                    stored.url,
+                    stored.username,
+                    stored.password,
+                    to_unix_timestamp(updated.updated_at),
                 ],
             )?)
         })?;
@@ -145,17 +162,7 @@ impl<'a> SourceRepository<'a> {
         }
 
         log::info!("Updated source {id}");
-        Ok(Source {
-            id: existing.id,
-            name: config.name,
-            source_type: config.source_type,
-            url: config.url,
-            username: config.username,
-            password: config.password,
-            created_at: existing.created_at,
-            updated_at: now,
-            last_sync_at: existing.last_sync_at,
-        })
+        Ok(updated)
     }
 
     /// Deletes the source. Its channels are removed by the `ON DELETE CASCADE` constraint.
@@ -189,6 +196,55 @@ impl<'a> SourceRepository<'a> {
     }
 }
 
+/// Connection details as they are written to the database. The URL counts too:
+/// playlist addresses often carry the account in them.
+struct StoredCredentials {
+    url: String,
+    username: Option<String>,
+    password: Option<String>,
+}
+
+impl StoredCredentials {
+    fn protect(connection: &DbConnection, source: &Source) -> Result<Self, IptvError> {
+        let protect = |column, value: &str| connection.protect(column, source.id.as_str(), value);
+        Ok(Self {
+            url: protect("url", &source.url)?,
+            username: source
+                .username
+                .as_deref()
+                .map(|username| protect("username", username))
+                .transpose()?,
+            password: source
+                .password
+                .as_deref()
+                .map(|password| protect("password", password))
+                .transpose()?,
+        })
+    }
+}
+
+fn reveal_credentials(connection: &DbConnection, source: Source) -> Result<Source, IptvError> {
+    let reveal = |column, stored: &str| connection.reveal(column, source.id.as_str(), stored);
+    let url = reveal("url", &source.url)?;
+    let username = source
+        .username
+        .as_deref()
+        .map(|username| reveal("username", username))
+        .transpose()?;
+    let password = source
+        .password
+        .as_deref()
+        .map(|password| reveal("password", password))
+        .transpose()?;
+    Ok(Source {
+        url,
+        username,
+        password,
+        ..source
+    })
+}
+
+/// Credentials are still protected in the result.
 fn map_source(row: &Row<'_>) -> rusqlite::Result<Source> {
     let source_type: String = row.get("source_type")?;
     let source_type = SourceType::parse(&source_type).ok_or_else(|| {

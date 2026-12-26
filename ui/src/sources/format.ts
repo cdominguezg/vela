@@ -74,6 +74,8 @@ export function describeErrorKind(kind: ErrorKind): string {
       return "The playlist could not be parsed.";
     case ERROR_KINDS.database:
       return "Vela could not save this source.";
+    case ERROR_KINDS.credentialStore:
+      return "Vela needs access to your system's credential storage to protect your sources. Allow it and try again.";
     case ERROR_KINDS.sourceNotFound:
       return "This source no longer exists.";
     case ERROR_KINDS.channelNotFound:

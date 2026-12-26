@@ -1,6 +1,8 @@
 use serde::Serialize;
 use thiserror::Error;
 
+use crate::db::VaultError;
+
 /// Errors produced by the IPTV core. Messages never contain credentials or
 /// credential-bearing URLs so they can be surfaced to the UI and logs safely.
 #[derive(Debug, Error)]
@@ -15,6 +17,8 @@ pub enum IptvError {
     Parsing(String),
     #[error("database error: {0}")]
     Database(#[from] rusqlite::Error),
+    #[error("credential storage error: {0}")]
+    CredentialStore(#[from] VaultError),
     #[error("source not found")]
     SourceNotFound,
     #[error("channel not found")]
@@ -34,6 +38,7 @@ pub enum IptvErrorKind {
     InvalidSource,
     Parsing,
     Database,
+    CredentialStore,
     SourceNotFound,
     ChannelNotFound,
     AlreadyRefreshing,
@@ -48,6 +53,7 @@ impl IptvError {
             Self::InvalidSource(_) => IptvErrorKind::InvalidSource,
             Self::Parsing(_) => IptvErrorKind::Parsing,
             Self::Database(_) => IptvErrorKind::Database,
+            Self::CredentialStore(_) => IptvErrorKind::CredentialStore,
             Self::SourceNotFound => IptvErrorKind::SourceNotFound,
             Self::ChannelNotFound => IptvErrorKind::ChannelNotFound,
             Self::AlreadyRefreshing => IptvErrorKind::AlreadyRefreshing,
