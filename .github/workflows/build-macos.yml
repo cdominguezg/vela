@@ -1,0 +1,83 @@
+name: Build macOS
+
+on:
+  # Called by the release workflow.
+  workflow_call:
+    inputs:
+      ref:
+        description: Tag to build
+        type: string
+        required: true
+  # Builds without publishing when the packaging changes.
+  pull_request:
+    paths:
+      - .github/workflows/build-macos.yml
+      - native/about.*
+      - native/libmpv.version
+      - native/tauri*.json
+      - scripts/**
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build for ${{ matrix.arch }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: Apple Silicon
+            runner: macos-15
+            artifact: macos-arm64
+          - arch: Intel
+            runner: macos-15-intel
+            artifact: macos-x64
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Set up pinned Rust toolchain
+        run: rustup show
+
+      - name: Cache Rust dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: native -> target
+
+      - name: Install cargo-about
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-about@0.9.3
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Fetch libmpv
+        run: npm run fetch:libmpv
+
+      - name: Build disk image
+        run: npm run release:macos
+
+      - name: Verify disk image
+        run: bash scripts/verify-macos-bundle.sh native/target/release/bundle/dmg/*.dmg
+
+      - name: Upload disk image
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.artifact }}
+          path: native/target/release/bundle/dmg/*.dmg
+          if-no-files-found: error
+          retention-days: 7

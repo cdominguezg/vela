@@ -10,6 +10,12 @@ Vela manages M3U/M3U8 and Xtream Codes Live TV sources, keeps their channels in 
 
 Vela is a media player. It does not provide, host, sell or link to any channels, playlists or subscriptions. You are responsible for having the right to access the content you add. Vela is not affiliated with Xtream Codes or any IPTV provider.
 
+## Installation
+
+Download the disk image for your Mac from the [releases page](https://github.com/cdominguezg/vela/releases): `aarch64` for Apple Silicon, `x64` for Intel. It requires macOS 11 or newer.
+
+Vela is not notarized by Apple yet, so macOS blocks it the first time. Try to open it once, then go to **System Settings → Privacy & Security** and choose **Open Anyway**. Only do this with images from the releases page.
+
 ## Prerequisites
 
 - Node.js 22.19.0 (`nvm use`) and npm 10 or newer.
@@ -56,6 +62,8 @@ It does not build macOS or Windows applications, create installers or publish re
 ## Releases
 
 [release-please](https://github.com/googleapis/release-please) keeps a pull request open with the next version and its changelog, built from the Conventional Commits on `master`. Merging it creates the tag and the GitHub release. Never change versions by hand: they live in `package.json`, `native/tauri.conf.json`, `native/Cargo.toml` and both lockfiles. Until 1.0.0, `fix` raises the patch version, and `feat` and breaking changes raise the minor one.
+
+Once the release exists, GitHub Actions builds a disk image for Apple Silicon and another for Intel, checks them and attaches them to it. `npm run release:macos` builds the same image locally; it needs [cargo-about](https://github.com/EmbarkStudios/cargo-about) to collect the license notices.
 
 ## Structure
 

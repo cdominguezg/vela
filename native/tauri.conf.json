@@ -39,6 +39,7 @@
       "licenses/libmpv/*": "licenses/libmpv/"
     },
     "macOS": {
+      "minimumSystemVersion": "11.0",
       "frameworks": [
         "vendor/libmpv/libass.dylib",
         "vendor/libmpv/libavcodec.dylib",

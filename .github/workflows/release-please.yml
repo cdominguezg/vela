@@ -1,20 +1,57 @@
-name: Release Please
+name: Release
 
 on:
   push:
     branches: [master]
 
 permissions:
-  contents: write
-  issues: write
-  pull-requests: write
+  contents: read
 
 jobs:
   release-please:
     name: Update the release pull request
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    permissions:
+      contents: write
+      issues: write
+      pull-requests: write
+    outputs:
+      is-release-created: ${{ steps.release.outputs.release_created }}
+      tag: ${{ steps.release.outputs.tag_name }}
 
     steps:
       # Reads release-please-config.json and .release-please-manifest.json.
       - uses: googleapis/release-please-action@v5
+        id: release
+
+  # In this workflow because releases made with the default token start no others.
+  build-macos:
+    name: macOS
+    needs: release-please
+    if: needs.release-please.outputs.is-release-created == 'true'
+    uses: ./.github/workflows/build-macos.yml
+    with:
+      ref: ${{ needs.release-please.outputs.tag }}
+
+  publish:
+    name: Publish downloads
+    needs: [release-please, build-macos]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+
+    steps:
+      - name: Download disk images
+        uses: actions/download-artifact@v8
+        with:
+          path: downloads
+          merge-multiple: true
+
+      - name: Attach them to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.release-please.outputs.tag }}
+        run: gh release upload "$TAG" downloads/*.dmg --clobber

@@ -1,0 +1,11 @@
+{
+  "bundle": {
+    "resources": {
+      "licenses/generated/*": "licenses/"
+    },
+    "macOS": {
+      "signingIdentity": "-",
+      "hardenedRuntime": false
+    }
+  }
+}
