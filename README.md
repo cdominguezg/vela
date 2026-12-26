@@ -53,6 +53,10 @@ GitHub Actions runs `.github/workflows/ci.yml` only on pushes, for changes anywh
 The workflow installs the pinned Node.js and Rust versions, checks TypeScript, Rust formatting and Clippy, builds the frontend, and runs the frontend and Rust tests on Ubuntu.
 It does not build macOS or Windows applications, create installers or publish releases.
 
+## Releases
+
+[release-please](https://github.com/googleapis/release-please) keeps a pull request open with the next version and its changelog, built from the Conventional Commits on `master`. Merging it creates the tag and the GitHub release. Never change versions by hand: they live in `package.json`, `native/tauri.conf.json`, `native/Cargo.toml` and both lockfiles. Until 1.0.0, `fix` raises the patch version, and `feat` and breaking changes raise the minor one.
+
 ## Structure
 
 - `ui/`: frontend source, HTML entry point, TypeScript and Vite configuration. Build output lives in `ui/dist/`.
